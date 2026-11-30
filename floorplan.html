@@ -7,7 +7,7 @@
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; background: #f4f7fa; color: #1c2833; font-family: "Segoe UI", Arial, sans-serif; }
-    body { display: flex; flex-direction: column; min-width: 0; }
+    body { display: flex; flex-direction: row; min-width: 0; }
     button, input, select { font: inherit; color: inherit; }
     button { background: #fff; border: 1px solid transparent; border-radius: 4px; padding: 4px 8px; cursor: pointer; }
     button:hover { background: #f3f6f8; }
@@ -47,7 +47,7 @@
     .inline-name { position: absolute; z-index: 8; width: 168px; font: 700 14px Arial, sans-serif; text-align: center; border: 1px solid #16324f; border-radius: 3px; padding: 3px 6px; background: #fff; box-shadow: 0 6px 16px rgba(20,40,60,.16); }
     .props .pair { display: flex; gap: 4px; }
     .props .takeoff { flex: 1 1 180px; margin-left: 0; font-size: 13px; color: #16324f; align-self: center; min-width: 160px; }
-    .stage { position: relative; flex: 1; min-height: 0; background: #fff; }
+    .stage { position: relative; flex: 1; min-height: 0; min-width: 280px; background: #fff; }
     .stage.cross { cursor: crosshair; }
     svg.viewport { width: 100%; height: 100%; display: block; background: #fff; touch-action: none; }
     .compass { position: absolute; right: 28px; bottom: 18px; text-align: center; color: #5d6b78; pointer-events: none; }
@@ -62,16 +62,70 @@
     .context button { display: block; width: 100%; text-align: left; padding: 6px 8px; background: transparent; }
     .context button:hover { background: #f3f6f8; }
     .context button.danger { color: #b42318; font-weight: 700; }
+    .shell { display: flex; min-height: 100%; height: 100%; min-width: 0; }
+    .rail { width: 232px; flex: 0 0 232px; background: #0d2744; color: #e7eef6; display: flex; flex-direction: column; min-height: 0; }
+    .rail-brand { padding: 14px 14px 0; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #9fb4c9; }
+    .rail-doc { padding: 6px 14px 0; font-size: 18px; font-weight: 750; }
+    .rail-total { margin: 10px 12px 12px; padding: 10px 12px; border-radius: 8px; background: #16365c; }
+    .rail-total span { display: block; font-size: 11px; color: #9fb4c9; }
+    .rail-total strong { font-size: 20px; }
+    .rail-tabs { display: flex; flex-direction: column; gap: 4px; padding: 0 10px; }
+    .rail-tabs button { text-align: left; color: #d5e2ee; background: transparent; border-radius: 6px; padding: 8px 10px; }
+    .rail-tabs button.on, .rail-tabs button:hover { background: #1c4d7a; color: #fff; }
+    .rail-actions { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+    .rail-actions button { border: 0; border-radius: 6px; padding: 9px 10px; font-weight: 700; }
+    #save-estimate { background: #f0a04a; color: #1c2833; }
+    #save-invoice { background: #1f7a4d; color: #fff; }
+    #export-pdf { background: #24517a; color: #fff; }
+    .rail-toast { margin: 0; font-size: 12px; line-height: 1.35; color: #d7ffe8; }
+    .rail-toast.bad { color: #ffd0d0; }
+    .shell-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+    .work-split { flex: 1; min-height: 0; display: flex; min-width: 0; }
+    .room-tree, .side-panel { width: 280px; flex: 0 0 280px; overflow: auto; background: #f7fafc; border-right: 1px solid #d5dee6; }
+    .tree-level { margin: 0; padding: 10px 12px 4px; font-size: 11px; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; color: #5d6b78; }
+    .tree-room, .cat-hit, .line-del { width: 100%; text-align: left; }
+    .tree-room { display: flex; justify-content: space-between; gap: 8px; border-radius: 0; padding: 8px 12px; background: transparent; }
+    .tree-room.on { background: #e7f1fb; }
+    .tree-room small, .tree-empty, .cat-meta { color: #5d6b78; font-size: 11px; }
+    .side-panel { width: min(460px, 46vw); flex: 0 1 420px; padding: 12px; }
+    .side-panel h2 { margin: 0 0 8px; font-size: 16px; }
+    .claim-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .claim-grid label, .item-search { display: grid; gap: 3px; font-size: 11px; color: #526170; }
+    .claim-grid input, .item-search input { border: 1px solid #c5d0da; border-radius: 4px; padding: 6px 8px; }
+    .span-2 { grid-column: 1 / -1; }
+    .cat-results, .item-lines { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+    .cat-hit, .item-line { display: flex; justify-content: space-between; gap: 8px; align-items: center; background: #fff; border: 1px solid #e1e8ef; border-radius: 6px; padding: 6px 8px; }
+    .line-del { width: auto; color: #b42318; }
+    body.mode-client .top, body.mode-client .props, body.mode-client .room-tree, body.mode-client .status { display: none; }
+    body.mode-client .stage { flex: 0 0 0; width: 0; min-width: 0; overflow: hidden; }
+    body.mode-client #panel-client { flex: 1; width: auto; max-width: none; }
+    body.mode-sketch .side-panel { display: none !important; }
   </style>
 </head>
-<body>
+<body class="mode-sketch">
+  <aside class="rail">
+    <div class="rail-brand">QuantixBuilds</div>
+    <div class="rail-doc" id="rail-folio">{{ folio or "Draft" }}</div>
+    <div class="rail-total"><span>Grand Total</span><strong id="rail-grand">$0.00</strong></div>
+    <nav class="rail-tabs">
+      <button type="button" data-panel="client">Client / Claim Info</button>
+      <button type="button" data-panel="sketch" class="on">Sketch</button>
+      <button type="button" data-panel="items">Estimate Items</button>
+    </nav>
+    <div class="rail-actions">
+      <button type="button" id="save-estimate">Guardar Estimado</button>
+      <button type="button" id="save-invoice">Guardar como Factura Directa</button>
+      <button type="button" id="export-pdf">Exportar PDF</button>
+      <p class="rail-toast" id="rail-toast" hidden></p>
+    </div>
+  </aside>
+  <div class="shell-main">
   <header class="top">
     <div class="titlebar">
-      <h1>Sketch</h1>
+      <h1>Project</h1>
       <span class="saved" id="saved">Saved</span>
       <span class="spacer"></span>
-      <button type="button" id="back">Back to estimate</button>
-      <button type="button" class="primary" id="save"{% if inmutable %} disabled{% endif %}>Guardar plano</button>
+      <span class="saved" id="mode-label">{{ tipo or "estimate" }}</span>
     </div>
     <nav class="tabs">
       <button type="button" class="on" data-tab="tools">Tools</button>
@@ -166,7 +220,32 @@
     <button type="button" data-act="anchor">Anclar</button>
     <button type="button" class="danger" data-act="delete">Borrar</button>
   </div>
-  <div class="stage" id="stage">
+  <div class="work-split">
+    <section id="panel-client" class="side-panel" hidden>
+      <h2>Client / Claim Info</h2>
+      <div class="claim-grid">
+        <label class="span-2">Client<input id="client-name" type="text" autocomplete="name"></label>
+        <label>Email<input id="client-email" type="email" autocomplete="email"></label>
+        <label>Phone<input id="client-phone" type="tel" autocomplete="tel"></label>
+        <label class="span-2">Property<input id="client-street" type="text" autocomplete="street-address"></label>
+        <label>City<input id="client-city" type="text"></label>
+        <label>State<input id="client-state" type="text"></label>
+        <label>ZIP<input id="client-zip" type="text" inputmode="numeric"></label>
+        <label>Claim<input id="claim-number" type="text"></label>
+        <label>Policy<input id="policy-number" type="text"></label>
+        <label>Type of loss<input id="type-of-loss" type="text"></label>
+        <label class="span-2">Price list<input id="price-list" type="text"></label>
+      </div>
+    </section>
+    <aside id="room-tree" class="room-tree"></aside>
+    <section id="panel-items" class="side-panel" hidden>
+      <h2 id="items-title">Estimate Items</h2>
+      <p class="tree-empty" id="items-hint">Select a room. Included rooms take quantity from floor SF or perimeter LF.</p>
+      <label class="item-search">Catalog<input id="item-search" type="search" placeholder="Search our catalog" autocomplete="off"></label>
+      <div class="cat-results" id="cat-results"></div>
+      <div class="item-lines" id="item-lines"></div>
+    </section>
+    <div class="stage" id="stage">
     <svg class="viewport" id="viewport">
       <defs>
         <pattern id="dots" width="11" height="11" patternUnits="userSpaceOnUse">
@@ -181,6 +260,7 @@
     <div class="level-tag" id="level-tag">Main Level</div>
     <div class="compass"><b>N</b><span>↑</span></div>
   </div>
+  </div>
   <footer class="status">
     <span class="pill">SKETCH1</span>
     <span class="pill" id="level-pill">Main Level</span>
@@ -191,6 +271,7 @@
     <button type="button" id="zoom-in">+</button>
     <button type="button" id="fit">Fit</button>
   </footer>
+  </div>
   <script id="boot" type="application/json">{{ sketch|tojson }}</script>
   <script type="module">
     import { PLAN_PX, edgesOf, formatFtIn, pointOnEdge, polygonArea, projectWithTakeoff, rectanglePoints, renderPlanInner, renderRoomMarkup } from "/floorplan-engine/index.js";
@@ -198,6 +279,10 @@
     const DOC = {{ doc_id|tojson }};
     const BACK = {{ volver|tojson }};
     const LOCKED = {{ inmutable|tojson }};
+    if (LOCKED) {
+      document.getElementById("save-estimate").disabled = true;
+      document.getElementById("save-invoice").disabled = true;
+    }
     const PX = PLAN_PX;
     let plan = JSON.parse(document.getElementById("boot").textContent || "{}");
     if (!plan || typeof plan !== "object") plan = {};
@@ -430,6 +515,7 @@
       applyView();
       syncBar();
       if (tool === "wall" && chain.length) paintChain(null);
+      if (typeof refreshWorkspace === "function") refreshWorkspace();
     }
     function roomGroup(id) {
       const safe = window.CSS && CSS.escape ? CSS.escape(id) : String(id).replace(/"/g, "");
@@ -1155,19 +1241,9 @@
     document.addEventListener("pointerdown", (ev) => {
       if (!contextMenu.hidden && !contextMenu.contains(ev.target)) hideContext();
     });
-    document.getElementById("back").addEventListener("click", () => { location.href = BACK; });
-    document.getElementById("save").addEventListener("click", async () => {
-      if (LOCKED) return;
-      const el = document.getElementById("saved");
-      el.textContent = "Saving…";
-      const res = await fetch("/api/proyecto/" + encodeURIComponent(DOC) + "/sketch", {
-        method: "POST", credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "Accept": "application/json" },
-        body: JSON.stringify({ sketch_data: plan })
-      });
-      if (!res.ok) { el.textContent = "Could not save"; el.classList.add("dirty"); return; }
-      location.href = BACK;
-    });
+    document.getElementById("save-estimate").addEventListener("click", () => guardarProyecto("estimate"));
+    document.getElementById("save-invoice").addEventListener("click", () => guardarProyecto("invoice"));
+    document.getElementById("export-pdf").addEventListener("click", exportarPdf);
     document.getElementById("zoom-in").addEventListener("click", () => { view.w *= 0.85; view.h *= 0.85; applyView(); });
     document.getElementById("zoom-out").addEventListener("click", () => { view.w *= 1.15; view.h *= 1.15; applyView(); });
     document.getElementById("fit").addEventListener("click", () => {
@@ -1654,6 +1730,292 @@
       paint();
     });
 
+    let docAreas = [];
+    let docClient = {};
+    let docClaim = {};
+    let docFolio = {{ folio|tojson }};
+    let docTipo = {{ tipo|tojson }} || "estimate";
+    let docContractor = "general";
+    function money(n) { return Number(n || 0).toLocaleString("en-US", { style: "currency", currency: "USD" }); }
+    function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+    function areaFor(roomId, roomName) {
+      let area = docAreas.find((item) => String(item.roomId || item.qbHabitacionId || "") === String(roomId));
+      if (!area) {
+        area = { title: roomName || "", titleEn: roomName || "", titleEs: roomName || "", roomId: roomId, qbHabitacionId: roomId, qbDesdePlano: true, level: plan.level || "Main Level", rows: [] };
+        docAreas.push(area);
+      }
+      if (roomName != null) { area.title = roomName; area.titleEn = roomName; area.titleEs = roomName; }
+      if (!Array.isArray(area.rows)) area.rows = [];
+      return area;
+    }
+    function measureFor(unit) {
+      const u = String(unit || "").toUpperCase();
+      if (u === "LF" || u === "FT") return "lf_floor_perimeter";
+      if (u === "SF" || u === "SQ") return "sf_floor";
+      return "";
+    }
+    function syncQuantities() {
+      const ready = projectWithTakeoff(plan);
+      ready.rooms.forEach((room) => {
+        if (room.included === false) return;
+        const area = docAreas.find((item) => String(item.roomId || item.qbHabitacionId || "") === String(room.id));
+        if (!area || !Array.isArray(area.rows)) return;
+        area.title = room.name || "";
+        area.titleEn = room.name || "";
+        area.rows.forEach((row) => {
+          const key = row.meta && row.meta.measureKey;
+          if (key === "sf_floor") row.qty = round2(room.metrics.sf_floor);
+          if (key === "lf_floor_perimeter") row.qty = round2(room.metrics.lf_floor_perimeter);
+        });
+      });
+    }
+    function grandTotal() {
+      let sub = 0;
+      docAreas.forEach((area) => (area.rows || []).forEach((row) => { sub += (Number(row.qty) || 0) * (Number(row.price) || 0); }));
+      sub = round2(sub);
+      const withOp = String(docContractor || "general").toLowerCase() !== "sub";
+      const overhead = withOp ? round2(sub * 0.1) : 0;
+      const profit = withOp ? round2(sub * 0.1) : 0;
+      return { sub, overhead, profit, grand: round2(sub + overhead + profit) };
+    }
+    function readClaim() {
+      docClient = {
+        name: document.getElementById("client-name").value.trim(),
+        email: document.getElementById("client-email").value.trim(),
+        phone: document.getElementById("client-phone").value.trim(),
+        street: document.getElementById("client-street").value.trim(),
+        city: document.getElementById("client-city").value.trim(),
+        state: document.getElementById("client-state").value.trim(),
+        zip: document.getElementById("client-zip").value.trim()
+      };
+      docClaim = {
+        claimNumber: document.getElementById("claim-number").value.trim(),
+        policyNumber: document.getElementById("policy-number").value.trim(),
+        typeOfLoss: document.getElementById("type-of-loss").value.trim(),
+        priceList: document.getElementById("price-list").value.trim()
+      };
+    }
+    function fillClaim() {
+      const c = docClient || {};
+      document.getElementById("client-name").value = c.name || "";
+      document.getElementById("client-email").value = c.email || "";
+      document.getElementById("client-phone").value = c.phone || "";
+      document.getElementById("client-street").value = c.street || "";
+      document.getElementById("client-city").value = c.city || "";
+      document.getElementById("client-state").value = c.state || "";
+      document.getElementById("client-zip").value = c.zip || "";
+      document.getElementById("claim-number").value = docClaim.claimNumber || "";
+      document.getElementById("policy-number").value = docClaim.policyNumber || "";
+      document.getElementById("type-of-loss").value = docClaim.typeOfLoss || "";
+      document.getElementById("price-list").value = docClaim.priceList || "";
+    }
+    function toast(text, ok) {
+      const el = document.getElementById("rail-toast");
+      el.hidden = false;
+      el.textContent = text;
+      el.classList.toggle("bad", ok === false);
+    }
+    function showPanel(name) {
+      const wasClient = document.body.classList.contains("mode-client");
+      document.body.classList.remove("mode-sketch", "mode-items", "mode-client");
+      document.body.classList.add("mode-" + name);
+      document.querySelectorAll(".rail-tabs button").forEach((btn) => btn.classList.toggle("on", btn.dataset.panel === name));
+      document.getElementById("panel-client").hidden = name !== "client";
+      document.getElementById("panel-items").hidden = name !== "items";
+      document.getElementById("room-tree").hidden = name === "client";
+      if (name !== "client" && wasClient) requestAnimationFrame(() => document.getElementById("fit").click());
+      if (name === "items") renderItems();
+    }
+    function refreshWorkspace() {
+      syncQuantities();
+      const total = grandTotal();
+      document.getElementById("rail-grand").textContent = money(total.grand);
+      document.getElementById("rail-folio").textContent = docFolio || "Draft";
+      const ready = projectWithTakeoff(plan);
+      const tree = document.getElementById("room-tree");
+      const rooms = ready.rooms.map((room) => {
+        const on = selection && selection.type === "room" && selection.id === room.id ? " on" : "";
+        const area = docAreas.find((item) => String(item.roomId || "") === String(room.id));
+        const count = area && area.rows ? area.rows.length : 0;
+        const meta = room.included === false ? "Plan only" : room.metrics.sf_floor.toFixed(2) + " SF";
+        const label = room.name || "Untitled";
+        return `<button type="button" class="tree-room${on}" data-room="${room.id}"><span>${label}</span><small>${meta} · ${count}</small></button>`;
+      }).join("");
+      tree.innerHTML = `<p class="tree-level">${plan.level || "Main Level"}</p>` + (rooms || `<p class="tree-empty">No rooms yet.</p>`);
+      if (document.body.classList.contains("mode-items")) renderItems();
+    }
+    function renderItems() {
+      const room = selection && selection.type === "room" ? projectWithTakeoff(plan).rooms.find((item) => item.id === selection.id) : null;
+      const title = document.getElementById("items-title");
+      const hint = document.getElementById("items-hint");
+      const lines = document.getElementById("item-lines");
+      if (!room) {
+        title.textContent = "Estimate Items";
+        hint.textContent = "Select a room on the plan or in the list.";
+        lines.innerHTML = "";
+        return;
+      }
+      title.textContent = room.name || "Untitled";
+      hint.textContent = room.included === false
+        ? "This room is plan only. Quantities stay as entered."
+        : room.metrics.sf_floor.toFixed(2) + " SF floor · " + room.metrics.lf_floor_perimeter.toFixed(2) + " LF perimeter";
+      const area = areaFor(room.id, room.name || "");
+      lines.innerHTML = area.rows.map((row, index) => {
+        const code = row.code ? row.code + " · " : "";
+        return `<div class="item-line"><span><b>${code}${row.desc || row.description || ""}</b><small class="cat-meta">${Number(row.qty || 0).toFixed(2)} ${row.unit || ""} · ${money(row.price)}</small></span><button type="button" class="line-del" data-line="${index}">✕</button></div>`;
+      }).join("") || `<p class="tree-empty">No items in this room yet.</p>`;
+    }
+    async function buscarCatalogo(q) {
+      const box = document.getElementById("cat-results");
+      if (!q || q.trim().length < 2) { box.innerHTML = ""; return; }
+      const res = await fetch("/api/search-catalog?q=" + encodeURIComponent(q.trim()) + "&idioma=en", { credentials: "same-origin" });
+      if (!res.ok) { box.innerHTML = ""; return; }
+      const data = await res.json();
+      const items = (data.items || []).filter((item) => item && (item.codigo || item.code)).slice(0, 8);
+      box.innerHTML = items.map((item, index) => {
+        const code = item.codigo || item.code;
+        const desc = item.descripcion || item.desc || item.nombre || "";
+        const unit = item.unidad || item.unit || "";
+        const price = item.precio_zona != null ? item.precio_zona : item.precio_unitario;
+        return `<button type="button" class="cat-hit" data-cat="${index}"><span><b>${code}</b> ${desc}</span><small class="cat-meta">${unit} · ${money(price)}</small></button>`;
+      }).join("");
+      box._items = items;
+    }
+    function agregarPartida(item) {
+      const room = selection && selection.type === "room" ? projectWithTakeoff(plan).rooms.find((entry) => entry.id === selection.id) : null;
+      if (!room) { toast("Select a room first.", false); return; }
+      const unit = String(item.unidad || item.unit || "EA").toUpperCase();
+      const key = room.included === false ? "" : measureFor(unit);
+      let qty = 1;
+      if (key === "sf_floor") qty = room.metrics.sf_floor;
+      if (key === "lf_floor_perimeter") qty = room.metrics.lf_floor_perimeter;
+      const price = Number(item.precio_zona != null ? item.precio_zona : item.precio_unitario || item.precio_base || 0) || 0;
+      const desc = item.descripcion || item.desc || item.nombre || "";
+      const code = String(item.codigo || item.code || "").trim();
+      areaFor(room.id, room.name || "").rows.push({
+        code, desc, description: desc, descripcion: desc, descCustom: desc,
+        qty: round2(qty), price: round2(price), unit, tax: 0, action: "install_material",
+        meta: { measureKey: key, descCustom: desc, descManual: "1", codigoBase: code, origenPrecio: "supabase", precioCatalogo: "1" }
+      });
+      markDirty();
+      document.getElementById("cat-results").innerHTML = "";
+      document.getElementById("item-search").value = "";
+      refreshWorkspace();
+    }
+    function snapshotProyecto(modo) {
+      readClaim();
+      syncQuantities();
+      const total = grandTotal();
+      return {
+        id: DOC,
+        folio: docFolio,
+        tipo: modo,
+        docMode: modo,
+        total: total.grand,
+        cliente: docClient,
+        client: docClient.name,
+        areas: docAreas,
+        sketch_data: plan,
+        snapshot: Object.assign({}, docClaim, {
+          docMode: modo,
+          quote: docFolio,
+          client: docClient,
+          areas: docAreas,
+          sketch_data: plan,
+          contratista: docContractor,
+          claimNumber: docClaim.claimNumber,
+          policyNumber: docClaim.policyNumber,
+          typeOfLoss: docClaim.typeOfLoss,
+          priceList: docClaim.priceList
+        })
+      };
+    }
+    async function guardarProyecto(modo) {
+      if (LOCKED) { toast("This document can no longer be edited.", false); return null; }
+      const el = document.getElementById("saved");
+      el.textContent = "Saving…";
+      const res = await fetch("/api/proyecto/" + encodeURIComponent(DOC) + "/guardar", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify(snapshotProyecto(modo))
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        el.textContent = "Could not save";
+        el.classList.add("dirty");
+        toast(data.error || "Could not save.", false);
+        return null;
+      }
+      docFolio = data.folio || docFolio;
+      docTipo = data.tipo || modo;
+      document.getElementById("mode-label").textContent = docTipo;
+      document.getElementById("rail-folio").textContent = docFolio || "Draft";
+      el.textContent = "Saved";
+      el.classList.remove("dirty");
+      dirty = false;
+      toast(data.message || "Saved.");
+      return data;
+    }
+    async function exportarPdf() {
+      const saved = await guardarProyecto(docTipo === "invoice" ? "invoice" : "estimate");
+      if (!saved) return;
+      const res = await fetch("/api/download_pdf/" + encodeURIComponent(DOC), { credentials: "same-origin" });
+      if (!res.ok) { toast("Could not export the PDF.", false); return; }
+      const blob = await res.blob();
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = (docFolio || "document") + ".pdf";
+      link.click();
+      toast("PDF downloaded.");
+    }
+    document.querySelectorAll(".rail-tabs button").forEach((btn) => btn.addEventListener("click", () => showPanel(btn.dataset.panel)));
+    document.getElementById("room-tree").addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-room]");
+      if (!btn) return;
+      selectRoom(btn.dataset.room);
+      if (document.body.classList.contains("mode-items")) renderItems();
+    });
+    document.getElementById("item-lines").addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-line]");
+      if (!btn || !selection || selection.type !== "room") return;
+      const area = areaFor(selection.id);
+      area.rows.splice(Number(btn.dataset.line), 1);
+      markDirty();
+      refreshWorkspace();
+    });
+    let searchTimer = 0;
+    document.getElementById("item-search").addEventListener("input", (ev) => {
+      clearTimeout(searchTimer);
+      const q = ev.target.value;
+      searchTimer = setTimeout(() => buscarCatalogo(q), 250);
+    });
+    document.getElementById("cat-results").addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-cat]");
+      const items = document.getElementById("cat-results")._items || [];
+      if (!btn || !items[btn.dataset.cat]) return;
+      agregarPartida(items[btn.dataset.cat]);
+    });
+    fetch("/api/historial/" + encodeURIComponent(DOC), { credentials: "same-origin" })
+      .then((res) => res.ok ? res.json() : null)
+      .then((data) => {
+        if (!data) return;
+        const snap = data.snapshot || {};
+        docFolio = data.folio || docFolio;
+        docTipo = data.tipo || data.docMode || docTipo;
+        docContractor = snap.contratista || "general";
+        docClient = (data.cliente && typeof data.cliente === "object") ? data.cliente : (snap.client || {});
+        docClaim = {
+          claimNumber: snap.claimNumber || snap.claim_number || "",
+          policyNumber: snap.policyNumber || snap.policy_number || "",
+          typeOfLoss: snap.typeOfLoss || snap.type_of_loss || "",
+          priceList: snap.priceList || snap.price_list || ""
+        };
+        docAreas = Array.isArray(data.areas) && data.areas.length ? data.areas : (Array.isArray(snap.areas) ? snap.areas : []);
+        document.getElementById("mode-label").textContent = docTipo;
+        fillClaim();
+        refreshWorkspace();
+      })
+      .catch(() => {});
     plan.rooms.forEach((room) => { if (room.anchored == null && sharesWall(room)) room.anchored = true; });
     document.getElementById("fit").click();
     setTool("select");

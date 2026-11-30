@@ -9758,6 +9758,96 @@ def api_historial_documento(doc_id):
     return jsonify(documento_desde_fila_historial(row))
 
 
+_FOLIO_DOC = re.compile(r"^([A-Z]{2,5})-(\d{4})-#?(\d{1,6})$")
+
+
+def _siguiente_folio_tenant(contratista, prefijo):
+    year = str(datetime.now().year)
+    mayor = 0
+    try:
+        rows = listar_historial_tenant(contratista)
+    except Exception:
+        rows = []
+    for row in rows or []:
+        folio = str((row or {}).get("folio") or "").upper().replace(" ", "")
+        match = _FOLIO_DOC.match(folio)
+        if match and match.group(1) == prefijo and match.group(2) == year:
+            mayor = max(mayor, int(match.group(3)))
+    return f"{prefijo}-{year}-#{mayor + 1:04d}"
+
+
+@app.route("/api/proyecto/<doc_id>/guardar", methods=["POST"])
+def api_guardar_proyecto(doc_id):
+    ident = str(doc_id or "").strip()
+    if not _es_uuid(ident):
+        return jsonify({"error": "Document not found."}), 404
+    contratista, error = _exigir_contratista()
+    if error:
+        return error
+    if not _acceso_permitido(contratista):
+        return _respuesta_prueba_expirada()
+    try:
+        row = obtener_historial_tenant(contratista, ident)
+    except Exception as err:
+        print(f"--> guardar proyecto: {err}")
+        return _respuesta_tenant(err)
+    if not row:
+        return jsonify({"error": "Document not found."}), 404
+    if _documento_inmutable(row):
+        return jsonify({"error": "This document is signed or paid and cannot be edited."}), 409
+    body = request.get_json(silent=True) or {}
+    modo = str(body.get("tipo") or body.get("docMode") or "estimate").strip().lower()
+    modo = "invoice" if modo in ("invoice", "factura", "direct", "directa") else "estimate"
+    vista = documento_desde_fila_historial(row)
+    folio = str(body.get("folio") or vista.get("folio") or "").strip()
+    if modo == "invoice" and not folio.upper().startswith("INV-"):
+        folio = _siguiente_folio_tenant(contratista, "INV")
+    elif modo == "estimate" and not folio:
+        folio = _siguiente_folio_tenant(contratista, "EST")
+    snapshot = body.get("snapshot") if isinstance(body.get("snapshot"), dict) else {}
+    snapshot = dict(snapshot)
+    areas = body.get("areas") if isinstance(body.get("areas"), list) else snapshot.get("areas") or []
+    sketch = _sketch_data_normalizado(body.get("sketch_data") if "sketch_data" in body else snapshot.get("sketch_data"))
+    snapshot["docMode"] = modo
+    snapshot["quote"] = folio
+    snapshot["areas"] = areas
+    snapshot["sketch_data"] = sketch
+    cliente = body.get("cliente") if isinstance(body.get("cliente"), dict) else snapshot.get("client") or {}
+    snapshot["client"] = cliente
+    payload = {
+        "id": ident,
+        "folio": folio,
+        "tipo": modo,
+        "docMode": modo,
+        "type": modo,
+        "total": body.get("total"),
+        "cliente": cliente,
+        "clienteNombre": cliente.get("name") if isinstance(cliente, dict) else "",
+        "areas": areas,
+        "items": body.get("items") if isinstance(body.get("items"), list) else [],
+        "sketch_data": sketch,
+        "snapshot": snapshot,
+        "status": vista.get("status") or "pending",
+        "projectNotes": body.get("projectNotes") or snapshot.get("projectNotes") or "",
+        "terms": body.get("terms") or snapshot.get("terms") or "",
+    }
+    try:
+        guardado = guardar_historial_tenant(contratista, _fila_historial_desde_body(payload))
+    except Exception as err:
+        print(f"--> guardar proyecto: {err}")
+        return _respuesta_tenant(err)
+    if not isinstance(guardado, dict) or not guardado.get("id"):
+        return jsonify({"error": "Could not save the document."}), 500
+    mensaje = "Factura Directa guardada." if modo == "invoice" else "Estimado guardado."
+    return jsonify({
+        "ok": True,
+        "message": mensaje,
+        "folio": guardado.get("folio") or folio,
+        "tipo": modo,
+        "id": ident,
+    })
+
+
 @app.route("/proyecto/<doc_id>/sketch")
 def vista_sketch_proyecto(doc_id):
     ident = str(doc_id or "").strip()

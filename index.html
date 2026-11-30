@@ -2047,7 +2047,7 @@
         <input class="sr-only feat-ai feat-ai-quota" id="input-pdf-upload" type="file" accept="application/pdf" onchange="procesarPDFImportado(this)">
         <button class="btn feat-ai feat-ai-quota" type="button" id="importLineItemsButton" onclick="if(typeof exigirCuotaIaPdf==='function'&&!exigirCuotaIaPdf())return; document.getElementById('input-pdf-upload').click()" data-i18n="importItems">📄 Import line items from PDF</button>
         <button class="btn feat-ai feat-ai-quota" type="button" id="importPlansButton">📐 Import architectural plans</button>
-        <button class="btn" type="button" id="openSketchButton">✏️ Draw floor plan</button>
+        <button class="btn" type="button" id="openSketchButton" title="Sketch, items, invoice, and PDF stay on one screen">Project workspace</button>
         <input class="sr-only feat-ai feat-ai-quota" id="plansFileInput" type="file" accept="application/pdf">
         <input class="sr-only feat-ai feat-ai-quota" id="reportFileInput" type="file" accept=".esx,.pdf,.xml,.jpg,.jpeg,.png">
         <button class="btn" id="newInvoiceButton" type="button" data-i18n="newInvoice">+ New invoice</button>
