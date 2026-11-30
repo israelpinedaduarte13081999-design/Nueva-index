@@ -108,7 +108,11 @@ function drawRoom(project, room, opts) {
     const lines = wrapLabel(room.name, 16);
     lines.forEach((label, i) => {
       const y = c.y * PX + (i - (lines.length - 1) / 2) * 14;
-      parts.push(text(c.x * PX, y, label, 12, "middle", 700));
+      parts.push(
+        `<text data-label="${esc(room.id)}" x="${n(c.x * PX)}" y="${n(y)}" fill="#1a1a1a" ` +
+        `font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" text-anchor="middle" ` +
+        `dominant-baseline="middle" style="cursor:text">${esc(label)}</text>`
+      );
       const w = Math.max(28, label.length * 6.4);
       parts.push(
         `<line x1="${n(c.x * PX - w / 2)}" y1="${n(y + 8)}" x2="${n(c.x * PX + w / 2)}" y2="${n(y + 8)}" stroke="#1a1a1a" stroke-width="0.8"/>`

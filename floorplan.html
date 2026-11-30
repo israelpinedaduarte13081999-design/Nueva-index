@@ -34,10 +34,16 @@
     .menu .pop[hidden] { display: none; }
     .props { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; padding: 8px 12px; background: #fff; border-bottom: 1px solid #d5dee6; }
     .props label { display: grid; gap: 2px; font-size: 11px; color: #526170; }
-    .props input[type="text"] { width: 180px; border: 1px solid #c5d0da; border-radius: 4px; padding: 4px 6px; }
-    .props input[type="number"] { width: 64px; border: 1px solid #c5d0da; border-radius: 4px; padding: 4px 6px; }
+    .props .name-field { flex: 1 1 220px; min-width: 200px; max-width: 320px; }
+    .props input[type="text"] { width: 100%; min-width: 0; border: 1px solid #c5d0da; border-radius: 4px; padding: 4px 6px; }
+    .props input[type="number"] { width: 58px; border: 1px solid #c5d0da; border-radius: 4px; padding: 4px 6px; }
+    .inline-name { position: absolute; z-index: 6; min-width: 140px; font: 700 14px Arial, sans-serif; text-align: center; border: 1px solid #16324f; border-radius: 3px; padding: 2px 6px; }
     .props .pair { display: flex; gap: 4px; }
     .props .takeoff { margin-left: auto; font-size: 13px; color: #16324f; align-self: center; }
+    @media (max-width: 1400px) {
+      .props .takeoff { flex: 1 1 100%; margin-left: 0; }
+      .props .name-field { flex: 1 1 220px; max-width: none; }
+    }
     .stage { position: relative; flex: 1; min-height: 0; background: #fff; }
     .stage.cross { cursor: crosshair; }
     svg.viewport { width: 100%; height: 100%; display: block; background: #fff; touch-action: none; }
@@ -72,6 +78,7 @@
       </button>
       <span class="sep"></span>
       <button type="button" class="tool" id="room-tool" title="Room">Room</button>
+      <button type="button" class="tool" id="adjacent-tool" title="Add a room that shares a wall">+ Add Adjacent Room</button>
       <button type="button" class="tool" data-tool="wall">Wall</button>
       <span class="sep"></span>
       <span class="menu">
@@ -115,7 +122,18 @@
     </div>
   </header>
   <form class="props" id="props" hidden>
-    <label>Name<input id="prop-name" type="text"></label>
+    <label class="name-field">Room Name<input id="prop-name" type="text" list="room-names" autocomplete="off"></label>
+    <datalist id="room-names">
+      <option value="Bedroom"></option>
+      <option value="Master Bedroom"></option>
+      <option value="Bathroom"></option>
+      <option value="Closet"></option>
+      <option value="Kitchen"></option>
+      <option value="Living Room"></option>
+      <option value="Sitting Room"></option>
+      <option value="Hallway"></option>
+      <option value="Laundry Room"></option>
+    </datalist>
     <label>Width
       <span class="pair"><input id="w-ft" type="number" min="0" step="1"><input id="w-in" type="number" min="0" max="11" step="1"></span>
     </label>
@@ -324,7 +342,7 @@
           t = Math.max(0, Math.min(edge.length, t));
           const p = pointOnEdge(edge, t);
           const d = Math.hypot(ft.x - p.x, ft.y - p.y);
-          if (d <= maxDist && (!best || d < best.d)) best = { d, roomId: room.id, edge: edge.index, dist: t, length: edge.length };
+          if (d <= maxDist && (!best || d < best.d)) best = { d, roomId: room.id, edge: edge.index, dist: t, length: edge.length, x: p.x, y: p.y };
         });
       });
       return best;
@@ -347,7 +365,7 @@
           if (tool === "select" || tool === "vertex" || tool === "break") {
             edgesOf(pts).forEach((edge) => {
               const mid = pointOnEdge(edge, edge.length / 2);
-              handles.push(`<rect data-edge="${edge.index}" data-room="${room.id}" x="${mid.x * PX - 7}" y="${mid.y * PX - 7}" width="14" height="14" fill="#2f6fed" stroke="#fff" stroke-width="1"/>`);
+              handles.push(`<rect data-edge="${edge.index}" data-room="${room.id}" pointer-events="all" x="${mid.x * PX - 9}" y="${mid.y * PX - 9}" width="18" height="18" fill="#2f6fed" stroke="#fff" stroke-width="1.4" style="cursor:pointer"/>`);
             });
           }
           if (tool === "vertex" || tool === "break") {
@@ -365,6 +383,7 @@
       layer.innerHTML = handles.join("");
     }
     function paint() {
+      if (!(tool === "wall" && chain.length)) document.getElementById("draft").innerHTML = "";
       const inner = renderPlanInner(plan);
       document.getElementById("plan").innerHTML = inner.markup;
       placeHandles();
@@ -429,14 +448,21 @@
     }
     function hint(text) { document.getElementById("hint").textContent = text; }
     function commitOpenChain() {
-      if (chain.length >= 2) {
-        for (let i = 1; i < chain.length; i += 1) {
-          plan.walls.push({ id: uid("wall"), x1: chain[i - 1].x, y1: chain[i - 1].y, x2: chain[i].x, y2: chain[i].y });
+      const pts = chain.slice();
+      const closed = polygonFromChain(pts);
+      chain = [];
+      snapDots = [];
+      if (closed) {
+        remember();
+        createRoomFromPoly(closed);
+        return;
+      }
+      if (pts.length >= 2) {
+        for (let i = 1; i < pts.length; i += 1) {
+          plan.walls.push({ id: uid("wall"), x1: pts[i - 1].x, y1: pts[i - 1].y, x2: pts[i].x, y2: pts[i].y });
         }
         markDirty();
       }
-      chain = [];
-      snapDots = [];
     }
     function stopDrawing() {
       drag = null;
@@ -462,7 +488,8 @@
         block: "Drag a cabinet or block.",
         area: "Drag an area. Turn off Incluir en estimado if it should stay off the quantities."
       };
-      hint(notes[next] || "Select a tool.");
+      hint(pendingHint || notes[next] || "Select a tool.");
+      pendingHint = "";
       paint();
     }
     function selectRoom(id) {
@@ -479,7 +506,7 @@
       drag = null;
       document.getElementById("draft").innerHTML = "";
       const size = 12;
-      const gap = 1;
+      const gap = plan.rooms.length ? 0 : 1;
       const occupied = plan.rooms.map((room) => bounds(polyOf(room)));
       let x = 0;
       let y = 0;
@@ -487,11 +514,12 @@
         x += size + gap;
         if (x > size * 6) { x = 0; y += size + gap; }
       }
-      addRect(snap(x), snap(y), size, size, "ROOM", true);
+      addRect(snap(x), snap(y), size, size, nextRoomName({ w: size, h: size }, plan.rooms.length > 0), true);
       setTool("select");
       const ready = projectWithTakeoff(plan).rooms.find((room) => room.id === selection.id);
       const m = ready && ready.metrics;
-      hint(m ? `ROOM ${formatFtIn(size)} × ${formatFtIn(size)} · ${m.sf_floor.toFixed(2)} SF · ${m.lf_floor_perimeter.toFixed(2)} LF` : "ROOM added.");
+      const named = raw(selection.id);
+      hint(m && named ? `${named.name} ${formatFtIn(size)} × ${formatFtIn(size)} · ${m.sf_floor.toFixed(2)} SF · ${m.lf_floor_perimeter.toFixed(2)} LF` : "Room added.");
     }
     function pointDist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
     function magnetAt(ft, reach) {
@@ -565,38 +593,88 @@
       if (dot) html += `<circle cx="${dot.x * PX}" cy="${dot.y * PX}" r="5.5" fill="#1f8a4c" stroke="#fff" stroke-width="1.5"/>`;
       document.getElementById("draft").innerHTML = html;
     }
-    function closingPolygon(p) {
-      if (chain.length >= 3 && pointDist(p, chain[0]) < 0.65) return chain.slice();
-      if (chain.length >= 2) {
-        const start = closestEdge(chain[0], 0.55);
-        const end = closestEdge(p, 0.55);
-        if (start && end && start.roomId === end.roomId && start.edge === end.edge) {
-          const poly = chain.concat([p]);
-          if (Math.abs(polygonArea(poly)) >= 1) return poly;
-        }
+    function closeReach() { return Math.max(0.85, pxToFt(18)); }
+    function nextRoomName(box, attached) {
+      const small = box && (box.w <= 6.05 || box.h <= 6.05);
+      if (attached && small) {
+        const n = plan.rooms.filter((room) => String(room.name).toUpperCase().indexOf("CLOSET") === 0).length;
+        return n ? `CLOSET ${n + 1}` : "CLOSET";
       }
-      return null;
+      const names = plan.rooms.map((room) => String(room.name).toUpperCase());
+      if (!names.includes("ROOM")) return "ROOM";
+      let i = 2;
+      while (names.includes("ROOM " + i)) i += 1;
+      return "ROOM " + i;
     }
+    function chainCentroid(pts) {
+      let x = 0, y = 0;
+      pts.forEach((p) => { x += p.x; y += p.y; });
+      return { x: x / pts.length, y: y / pts.length };
+    }
+    function polygonFromChain(pts) {
+      if (!pts || pts.length < 3) return null;
+      const reach = closeReach();
+      if (pts.length >= 4 && pointDist(pts[0], pts[pts.length - 1]) <= reach) {
+        const ring = pts.slice(0, -1);
+        return Math.abs(polygonArea(ring)) >= 1 ? ring : null;
+      }
+      const start = closestEdge(pts[0], reach);
+      const end = closestEdge(pts[pts.length - 1], reach);
+      if (!start || !end || start.roomId !== end.roomId || pointDist(start, end) < 0.4) return null;
+      const poly = pts.map((p) => ({ x: p.x, y: p.y }));
+      poly[0] = { x: start.x, y: start.y };
+      poly[poly.length - 1] = { x: end.x, y: end.y };
+      if (Math.abs(polygonArea(poly)) < 1) return null;
+      const host = raw(start.roomId);
+      if (host && inside(polyOf(host), chainCentroid(poly))) return null;
+      return poly;
+    }
+    function dropWallsOn(pts) {
+      const edges = edgesOf(pts);
+      plan.walls = (plan.walls || []).filter((wall) => {
+        const a = { x: wall.x1, y: wall.y1 };
+        const b = { x: wall.x2, y: wall.y2 };
+        const on = (p) => edges.some((edge) => {
+          let t = (p.x - edge.a.x) * edge.ux + (p.y - edge.a.y) * edge.uy;
+          t = Math.max(0, Math.min(edge.length, t));
+          const hit = pointOnEdge(edge, t);
+          return Math.hypot(p.x - hit.x, p.y - hit.y) <= 0.35;
+        });
+        return !(on(a) && on(b));
+      });
+    }
+    function createRoomFromPoly(points) {
+      const box = bounds(points);
+      const attached = closestEdge(points[0], closeReach());
+      const room = {
+        id: uid("room"),
+        name: nextRoomName(box, !!attached),
+        included: true,
+        height_ft: 8,
+        openings: []
+      };
+      writePoly(room, points);
+      dropWallsOn(points);
+      plan.rooms.push(room);
+      selection = { type: "room", id: room.id };
+      markDirty();
+      const ready = projectWithTakeoff(plan).rooms.find((item) => item.id === room.id);
+      const m = ready && ready.metrics;
+      pendingHint = m ? `${room.name} ${m.sf_floor.toFixed(2)} SF · ${m.lf_floor_perimeter.toFixed(2)} LF` : room.name;
+    }
+    let pendingHint = "";
     function addWallPoint(ft, mods) {
       const p = nextWallPoint(ft, mods);
       const last = chain[chain.length - 1];
       if (last && pointDist(last, p) < 0.2) return;
       remember();
-      const closed = closingPolygon(p);
+      const closed = polygonFromChain(chain.concat([p]));
       if (closed) {
-        const attached = closestEdge(chain[0], 0.55);
-        const room = { id: uid("room"), name: attached ? "CLOSET" : "ROOM", included: true, height_ft: 8, openings: [] };
-        writePoly(room, closed);
-        plan.rooms.push(room);
         chain = [];
         snapDots = [];
         document.getElementById("draft").innerHTML = "";
-        selection = { type: "room", id: room.id };
-        markDirty();
+        createRoomFromPoly(closed);
         setTool("select");
-        const ready = projectWithTakeoff(plan).rooms.find((item) => item.id === room.id);
-        const m = ready && ready.metrics;
-        hint(m ? `${room.name} ${m.sf_floor.toFixed(2)} SF · ${m.lf_floor_perimeter.toFixed(2)} LF` : room.name);
         return;
       }
       chain.push(p);
@@ -687,9 +765,9 @@
       const hi = Math.max(u0, u1);
       return Math.min(edge.length, hi) - Math.max(0, lo) > 0.4;
     }
-    function snapMove(roomId, origin, dx, dy, free) {
+    function snapMove(roomId, origin, dx, dy, free, reachPx) {
       if (free) return { dx, dy, dots: [] };
-      const reach = pxToFt(8);
+      const reach = pxToFt(reachPx || 8);
       const moved = origin.map((p) => ({ x: p.x + dx, y: p.y + dy }));
       const edges = edgesOf(moved);
       let bestX = null;
@@ -722,15 +800,13 @@
       }
       return { dx, dy, dots };
     }
-    function resizeEdge(room, index, origin, ft, free) {
+    function resizeEdge(room, index, origin, ft, mods) {
       const edge = edgesOf(origin)[index];
       if (!edge) return;
       let signed = (ft.x - edge.a.x) * edge.nx + (ft.y - edge.a.y) * edge.ny;
-      if (!free && snapStep() / pxToFt(1) >= 16) {
-        const reach = pxToFt(8);
-        const step = snapStep();
-        const stepped = Math.round(signed / step) * step;
-        if (Math.abs(stepped - signed) <= reach) signed = stepped;
+      if (!(mods && mods.alt)) {
+        const step = mods && mods.shift ? 1 / 12 : 0.5;
+        signed = Math.round(signed / step) * step;
       }
       const delta = signed;
       const pts = origin.map((p) => ({ x: p.x, y: p.y }));
@@ -814,10 +890,89 @@
       document.getElementById("options").hidden = btn.dataset.tab !== "options";
       document.getElementById("annotation").hidden = btn.dataset.tab !== "annotation";
     }));
+    let renaming = false;
+    function beginRename(roomId) {
+      const room = raw(roomId);
+      if (!room || LOCKED) return;
+      selection = { type: "room", id: room.id };
+      syncBar();
+      const safe = window.CSS && CSS.escape ? CSS.escape(roomId) : roomId;
+      const anchor = document.querySelector(`[data-label="${safe}"]`);
+      if (!anchor) return;
+      let input = document.getElementById("inline-name");
+      if (!input) {
+        input = document.createElement("input");
+        input.id = "inline-name";
+        input.className = "inline-name";
+        input.setAttribute("list", "room-names");
+        stage.appendChild(input);
+        input.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") { ev.preventDefault(); commitRename(); }
+          if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancelRename(); }
+        });
+        input.addEventListener("blur", () => commitRename());
+      }
+      const box = anchor.getBoundingClientRect();
+      const host = stage.getBoundingClientRect();
+      input.style.left = (box.left - host.left + box.width / 2 - 70) + "px";
+      input.style.top = (box.top - host.top - 4) + "px";
+      input.value = room.name || "";
+      input.hidden = false;
+      renaming = true;
+      input.focus();
+      input.select();
+    }
+    function cancelRename() {
+      renaming = false;
+      const input = document.getElementById("inline-name");
+      if (!input) return;
+      input.hidden = true;
+    }
+    function commitRename() {
+      if (!renaming) return;
+      renaming = false;
+      const input = document.getElementById("inline-name");
+      const room = selection && selection.type === "room" ? raw(selection.id) : null;
+      const name = input ? input.value.replace(/\s+/g, " ").trim() : "";
+      if (input) input.hidden = true;
+      if (room && name && name !== room.name) {
+        remember();
+        room.name = name;
+        markDirty();
+        paint();
+      }
+    }
+    function addAdjacentRoom() {
+      if (LOCKED) return;
+      const host = (selection && selection.type === "room" && raw(selection.id)) || plan.rooms[plan.rooms.length - 1];
+      if (!host) { spawnStandardRoom(); return; }
+      remember();
+      const edges = edgesOf(polyOf(host));
+      let edge = edges[0];
+      edges.forEach((item) => {
+        const mid = pointOnEdge(item, item.length / 2);
+        const best = pointOnEdge(edge, edge.length / 2);
+        if (mid.x > best.x + 0.01) edge = item;
+      });
+      const depth = 10;
+      const poly = [
+        { x: edge.a.x, y: edge.a.y },
+        { x: edge.b.x, y: edge.b.y },
+        { x: edge.b.x + edge.nx * depth, y: edge.b.y + edge.ny * depth },
+        { x: edge.a.x + edge.nx * depth, y: edge.a.y + edge.ny * depth }
+      ];
+      createRoomFromPoly(poly);
+      setTool("select");
+    }
     document.getElementById("room-tool").addEventListener("click", (ev) => {
       ev.preventDefault();
       document.getElementById("door-pop").hidden = true;
       spawnStandardRoom();
+    });
+    document.getElementById("adjacent-tool").addEventListener("click", (ev) => {
+      ev.preventDefault();
+      document.getElementById("door-pop").hidden = true;
+      addAdjacentRoom();
     });
     document.querySelectorAll("[data-tool]").forEach((btn) => btn.addEventListener("click", (ev) => {
       if (btn.id === "door-tool" && tool === "door") {
@@ -935,8 +1090,16 @@
     }
     function previewEdge(sample) {
       const room = raw(drag.roomId);
-      resizeEdge(room, drag.index, drag.origin, clientToFt(sample), sample.alt);
+      resizeEdge(room, drag.index, drag.origin, clientToFt(sample), sample);
       refreshRoom(room.id);
+      const edge = edgesOf(polyOf(room))[drag.index];
+      if (edge) {
+        const box = bounds(polyOf(room));
+        const span = Math.abs(edge.nx) >= Math.abs(edge.ny) ? box.w : box.h;
+        const mid = pointOnEdge(edge, edge.length / 2);
+        const outside = { x: mid.x + edge.nx * 0.9, y: mid.y + edge.ny * 0.9 };
+        document.getElementById("draft").innerHTML = `<text x="${outside.x * PX}" y="${outside.y * PX}" text-anchor="middle" font-size="13" font-weight="700" fill="#16324f" font-family="Arial,sans-serif">${formatFtIn(span)}</text>`;
+      }
       markDirty();
     }
     function previewVertex(sample) {
@@ -1099,7 +1262,8 @@
         return;
       }
       const edgeHandle = ev.target.closest && ev.target.closest("[data-edge]");
-      if (edgeHandle && !LOCKED && tool === "select") {
+      if (edgeHandle && !LOCKED) {
+        ev.stopPropagation();
         const room = raw(edgeHandle.dataset.room);
         if (room) {
           remember();
@@ -1155,6 +1319,13 @@
       queuePointer({ x: ev.clientX, y: ev.clientY, alt: ev.altKey, shift: ev.shiftKey, buttons: ev.buttons });
     });
     svg.addEventListener("dblclick", (ev) => {
+      const label = ev.target.closest && ev.target.closest("[data-label]");
+      if (label && tool !== "wall") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        beginRename(label.dataset.label);
+        return;
+      }
       ev.preventDefault();
       if (chain.length && Date.now() - chainStamp < 500) chain.pop();
       stopDrawing();
@@ -1173,17 +1344,18 @@
       }
       if (drag.kind === "pan") { drag = null; return; }
       if (drag.kind === "move") {
-        applyPointer(sample);
+        const ft = clientToFt(sample);
+        const adj = snapMove(drag.id, drag.origin, ft.x - drag.start.x, ft.y - drag.start.y, sample.alt, 16);
         const room = raw(drag.id);
-        const adj = drag.adj || { dx: 0, dy: 0 };
-        if (room && (Math.abs(adj.dx) > 1e-6 || Math.abs(adj.dy) > 1e-6)) {
+        const moved = room && (Math.abs(adj.dx) > 1e-6 || Math.abs(adj.dy) > 1e-6);
+        if (moved) {
           remember();
           writePoly(room, drag.origin.map((p) => ({ x: p.x + adj.dx, y: p.y + adj.dy })));
           markDirty();
         }
         snapDots = [];
         drag = null;
-        paint();
+        if (moved) paint();
         return;
       }
       if (drag.kind === "edge" || drag.kind === "vertex") {
