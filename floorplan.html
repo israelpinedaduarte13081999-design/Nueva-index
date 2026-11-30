@@ -32,18 +32,15 @@
     .menu .pop { position: absolute; z-index: 5; top: 100%; left: 0; background: #fff; border: 1px solid #d5dee6; border-radius: 6px; min-width: 160px; padding: 4px; box-shadow: 0 8px 24px rgba(20,40,60,.12); }
     .menu .pop button { display: block; width: 100%; text-align: left; }
     .menu .pop[hidden] { display: none; }
-    .props { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; padding: 8px 12px; background: #fff; border-bottom: 1px solid #d5dee6; }
-    .props label { display: grid; gap: 2px; font-size: 11px; color: #526170; }
-    .props .name-field { flex: 1 1 220px; min-width: 200px; max-width: 320px; }
+    .props { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: end; padding: 8px 12px; background: #fff; border-bottom: 1px solid #d5dee6; max-width: 100%; }
+    .props label { display: grid; gap: 2px; font-size: 11px; color: #526170; flex: 0 0 auto; }
+    .props .name-field { flex: 0 1 200px; min-width: 148px; max-width: 220px; }
+    .props .anchor-field { display: flex; flex-direction: row; align-items: center; gap: 6px; align-self: center; padding-bottom: 6px; font-weight: 650; color: #16324f; }
     .props input[type="text"] { width: 100%; min-width: 0; border: 1px solid #c5d0da; border-radius: 4px; padding: 4px 6px; }
-    .props input[type="number"] { width: 58px; border: 1px solid #c5d0da; border-radius: 4px; padding: 4px 6px; }
-    .inline-name { position: absolute; z-index: 6; min-width: 140px; font: 700 14px Arial, sans-serif; text-align: center; border: 1px solid #16324f; border-radius: 3px; padding: 2px 6px; }
+    .props input[type="number"] { width: 52px; border: 1px solid #c5d0da; border-radius: 4px; padding: 4px 6px; }
+    .inline-name { position: absolute; z-index: 8; width: 168px; font: 700 14px Arial, sans-serif; text-align: center; border: 1px solid #16324f; border-radius: 3px; padding: 3px 6px; background: #fff; box-shadow: 0 6px 16px rgba(20,40,60,.16); }
     .props .pair { display: flex; gap: 4px; }
-    .props .takeoff { margin-left: auto; font-size: 13px; color: #16324f; align-self: center; }
-    @media (max-width: 1400px) {
-      .props .takeoff { flex: 1 1 100%; margin-left: 0; }
-      .props .name-field { flex: 1 1 220px; max-width: none; }
-    }
+    .props .takeoff { flex: 1 1 180px; margin-left: 0; font-size: 13px; color: #16324f; align-self: center; min-width: 160px; }
     .stage { position: relative; flex: 1; min-height: 0; background: #fff; }
     .stage.cross { cursor: crosshair; }
     svg.viewport { width: 100%; height: 100%; display: block; background: #fff; touch-action: none; }
@@ -123,6 +120,7 @@
   </header>
   <form class="props" id="props" hidden>
     <label class="name-field">Room Name<input id="prop-name" type="text" list="room-names" autocomplete="off"></label>
+    <label class="anchor-field">Anclado<input id="prop-anchor" type="checkbox"></label>
     <datalist id="room-names">
       <option value="Bedroom"></option>
       <option value="Master Bedroom"></option>
@@ -423,6 +421,7 @@
       document.getElementById("h-ft").value = h.ft;
       document.getElementById("h-in").value = h.inch;
       document.getElementById("prop-inc").checked = room.included !== false;
+      document.getElementById("prop-anchor").checked = !!room.anchored;
     }
     function applyProps() {
       const room = selection && selection.type === "room" ? raw(selection.id) : null;
@@ -430,6 +429,7 @@
       remember();
       room.name = document.getElementById("prop-name").value || "Room";
       room.included = document.getElementById("prop-inc").checked;
+      room.anchored = document.getElementById("prop-anchor").checked;
       room.height_ft = joinFt(document.getElementById("h-ft").value, document.getElementById("h-in").value) || 8;
       const w = Math.max(joinFt(document.getElementById("w-ft").value, document.getElementById("w-in").value), 0.5);
       const l = Math.max(joinFt(document.getElementById("l-ft").value, document.getElementById("l-in").value), 0.5);
@@ -514,7 +514,8 @@
         x += size + gap;
         if (x > size * 6) { x = 0; y += size + gap; }
       }
-      addRect(snap(x), snap(y), size, size, nextRoomName({ w: size, h: size }, plan.rooms.length > 0), true);
+      const placed = addRect(snap(x), snap(y), size, size, nextRoomName({ w: size, h: size }, plan.rooms.length > 0), true);
+      if (placed) lockShared(placed);
       setTool("select");
       const ready = projectWithTakeoff(plan).rooms.find((room) => room.id === selection.id);
       const m = ready && ready.metrics;
@@ -656,6 +657,7 @@
       writePoly(room, points);
       dropWallsOn(points);
       plan.rooms.push(room);
+      if (attached || sharesWall(room)) lockShared(room);
       selection = { type: "room", id: room.id };
       markDirty();
       const ready = projectWithTakeoff(plan).rooms.find((item) => item.id === room.id);
@@ -914,8 +916,10 @@
       }
       const box = anchor.getBoundingClientRect();
       const host = stage.getBoundingClientRect();
-      input.style.left = (box.left - host.left + box.width / 2 - 70) + "px";
-      input.style.top = (box.top - host.top - 4) + "px";
+      const width = 168;
+      const left = Math.max(8, Math.min(box.left - host.left + box.width / 2 - width / 2, host.width - width - 8));
+      input.style.left = left + "px";
+      input.style.top = Math.max(8, box.top - host.top - 34) + "px";
       input.value = room.name || "";
       input.hidden = false;
       renaming = true;
@@ -1078,7 +1082,42 @@
       const grid = Math.round(v / step) * step;
       return Math.abs(grid - v) <= reach ? grid : v;
     }
+    function sharesWall(room) {
+      const edges = edgesOf(polyOf(room));
+      return plan.rooms.some((other) => {
+        if (other.id === room.id) return false;
+        return edgesOf(polyOf(other)).some((otherEdge) => edges.some((edge) => {
+          if (Math.abs(edge.ux * otherEdge.ux + edge.uy * otherEdge.uy) < 0.96) return false;
+          const sep = Math.abs((edge.a.x - otherEdge.a.x) * edge.nx + (edge.a.y - otherEdge.a.y) * edge.ny);
+          return sep <= 0.08 && rangesOverlap(edge, otherEdge);
+        }));
+      });
+    }
+    function lockShared(room) {
+      if (!room || !sharesWall(room)) return;
+      room.anchored = true;
+      plan.rooms.forEach((other) => {
+        if (other !== room && other.anchored !== false && sharesWall(other)) other.anchored = true;
+      });
+    }
+    function cancelRoomDrag() {
+      if (!drag || drag.kind !== "move") return;
+      const group = roomGroup(drag.id);
+      if (group) group.removeAttribute("transform");
+      document.getElementById("handles").removeAttribute("transform");
+      document.getElementById("draft").innerHTML = "";
+      drag = null;
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      pending = null;
+    }
     function previewMove(sample) {
+      if (!drag.armed) {
+        const traveled = Math.hypot((sample.x || 0) - drag.sx, (sample.y || 0) - drag.sy);
+        if (traveled < 6) return;
+        const room = raw(drag.id);
+        if (!room || room.anchored) { cancelRoomDrag(); hint("Anclado. Desmarca Anclado para mover este cuarto."); return; }
+        drag.armed = true;
+      }
       const ft = clientToFt(sample);
       const adj = snapMove(drag.id, drag.origin, ft.x - drag.start.x, ft.y - drag.start.y, sample.alt);
       drag.adj = adj;
@@ -1214,11 +1253,15 @@
       const step = (ev.shiftKey ? 1 : 6) / 12;
       const dx = dir[0] * step;
       const dy = dir[1] * step;
-      remember();
-      if (selection.type === "room") nudgeRoom(raw(selection.id), dx, dy);
-      else if (selection.type === "opening") nudgeOpening(dx, dy);
-      else if (selection.type === "wall") nudgeWall(dx, dy);
-      else if (selection.type === "fixture") nudgeFixture(dx, dy);
+      if (selection.type === "room") {
+        const room = raw(selection.id);
+        if (room && room.anchored) { hint("Anclado. Desmarca Anclado para mover este cuarto."); return; }
+        remember();
+        nudgeRoom(room, dx, dy);
+      }
+      else if (selection.type === "opening") { remember(); nudgeOpening(dx, dy); }
+      else if (selection.type === "wall") { remember(); nudgeWall(dx, dy); }
+      else if (selection.type === "fixture") { remember(); nudgeFixture(dx, dy); }
       markDirty();
       paint();
     });
@@ -1300,10 +1343,19 @@
       const wallHit = ev.target.closest && ev.target.closest("[data-wall]");
       if (wallHit) { selection = { type: "wall", id: wallHit.dataset.wall }; paint(); return; }
       if (fixture) { selection = { type: "fixture", id: fixture.dataset.fixture }; paint(); return; }
+      const nameHit = ev.target.closest && ev.target.closest("[data-label]");
+      if (nameHit && tool === "select") {
+        selection = { type: "room", id: nameHit.dataset.label };
+        paint();
+        return;
+      }
       if (hitRoom) {
         selection = { type: "room", id: hitRoom };
         paint();
-        if (!LOCKED) drag = { kind: "move", id: hitRoom, origin: polyOf(raw(hitRoom)), start: ft, adj: { dx: 0, dy: 0 } };
+        const room = raw(hitRoom);
+        if (!LOCKED && ev.detail < 2 && room && !room.anchored) {
+          drag = { kind: "move", id: hitRoom, origin: polyOf(room), start: ft, adj: { dx: 0, dy: 0 }, sx: ev.clientX, sy: ev.clientY, armed: false };
+        } else if (room && room.anchored) hint("Anclado. Desmarca Anclado para mover este cuarto.");
         return;
       }
       selection = null;
@@ -1319,6 +1371,7 @@
       queuePointer({ x: ev.clientX, y: ev.clientY, alt: ev.altKey, shift: ev.shiftKey, buttons: ev.buttons });
     });
     svg.addEventListener("dblclick", (ev) => {
+      cancelRoomDrag();
       const label = ev.target.closest && ev.target.closest("[data-label]");
       if (label && tool !== "wall") {
         ev.preventDefault();
@@ -1344,13 +1397,19 @@
       }
       if (drag.kind === "pan") { drag = null; return; }
       if (drag.kind === "move") {
+        if (!drag.armed) {
+          const traveled = Math.hypot((ev.clientX || 0) - drag.sx, (ev.clientY || 0) - drag.sy);
+          if (traveled >= 6) drag.armed = true;
+        }
+        if (!drag.armed || ev.detail > 1) { cancelRoomDrag(); return; }
         const ft = clientToFt(sample);
         const adj = snapMove(drag.id, drag.origin, ft.x - drag.start.x, ft.y - drag.start.y, sample.alt, 16);
         const room = raw(drag.id);
-        const moved = room && (Math.abs(adj.dx) > 1e-6 || Math.abs(adj.dy) > 1e-6);
+        const moved = room && !room.anchored && (Math.abs(adj.dx) > 1e-6 || Math.abs(adj.dy) > 1e-6);
         if (moved) {
           remember();
           writePoly(room, drag.origin.map((p) => ({ x: p.x + adj.dx, y: p.y + adj.dy })));
+          if (sharesWall(room)) lockShared(room);
           markDirty();
         }
         snapDots = [];
@@ -1383,6 +1442,7 @@
       paint();
     });
 
+    plan.rooms.forEach((room) => { if (room.anchored == null && sharesWall(room)) room.anchored = true; });
     document.getElementById("fit").click();
     setTool("select");
     if (plan.rooms[0]) selectRoom(plan.rooms[0].id);
