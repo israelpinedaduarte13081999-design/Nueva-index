@@ -294,11 +294,18 @@ function drawFixture(fixture) {
   );
 }
 
+export function renderRoomMarkup(projectInput, roomId) {
+  const project = projectWithTakeoff(projectInput);
+  const room = project.rooms.find((item) => item.id === roomId);
+  if (!room) return "";
+  return drawRoom(project, room, { dimensions: true, label: true, muted: !room.included });
+}
+
 export function renderPlanInner(projectInput) {
   const project = normalizeProject(projectInput);
   const parts = [];
   project.rooms.forEach((room) => {
-    parts.push(drawRoom(project, room, { dimensions: true, label: true, muted: !room.included }));
+    parts.push(`<g data-room-group="${esc(room.id)}">${drawRoom(project, room, { dimensions: true, label: true, muted: !room.included })}</g>`);
   });
   project.fixtures.forEach((fixture) => parts.push(drawFixture(fixture)));
   (project.walls || []).forEach((wall) => parts.push(drawLooseWall(project, wall)));

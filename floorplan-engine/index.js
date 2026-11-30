@@ -6,6 +6,7 @@ export {
   renderRoomCropSVG,
   renderFullPlanSVG,
   renderPlanInner,
+  renderRoomMarkup,
   renderEstimateHTML,
   projectWithTakeoff,
 } from "./src/render.js";
