@@ -40,8 +40,9 @@ export function edgesOf(points) {
     const len = distance(a, b) || 1e-9;
     const ux = (b.x - a.x) / len;
     const uy = (b.y - a.y) / len;
-    // Left normal of a clockwise (y-down) ring points outward.
-    const outward = areaSign >= 0 ? 1 : -1;
+    // rectanglePoints winds clockwise on a y-down screen and has a positive shoelace area.
+    // The left normal of that winding points into the room, so it is flipped outward.
+    const outward = areaSign >= 0 ? -1 : 1;
     return {
       index: i,
       a,

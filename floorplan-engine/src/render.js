@@ -54,7 +54,7 @@ export function renderRoomCropSVG(projectInput, roomId) {
   const room = project.rooms.find((item) => item.id === roomId);
   if (!room) return "";
   const body = drawRoom(project, room, { dimensions: true, label: true });
-  const box = roomView(project, room, 1.55);
+  const box = roomView(project, room, 2.6);
   return `${svgOpen(box, Math.min(520, box.width))}${body}</svg>`;
 }
 
@@ -66,8 +66,13 @@ export function renderFullPlanSVG(projectInput) {
     parts.push(drawRoom(project, room, { dimensions: true, label: true, muted: !room.included }));
   });
   project.fixtures.forEach((fixture) => parts.push(drawFixture(fixture)));
+  (project.walls || []).forEach((wall) => parts.push(drawLooseWall(project, wall)));
   const all = [];
   project.rooms.forEach((room) => room.points.forEach((p) => all.push(p)));
+  (project.walls || []).forEach((wall) => {
+    all.push({ x: wall.x1, y: wall.y1 }, { x: wall.x2, y: wall.y2 });
+  });
+  if (!all.length) all.push({ x: 0, y: 0 }, { x: 12, y: 12 });
   const box = pxBox(bboxOf(all, 2.4));
   const title = `${project.sketch_title} - ${project.level}`;
   const titleY = box.minY + 22;
@@ -234,7 +239,7 @@ function sweepFlag(hinge, from, to) {
 function drawDimension(edge, thick) {
   const mid = pointOnEdge(edge, edge.length / 2);
   const origin = toPx(mid);
-  const dist = thick + 16;
+  const dist = thick + 28;
   const pos = { x: origin.x + edge.nx * dist, y: origin.y + edge.ny * dist };
   const a = shift(toPx(edge.a), edge, thick + 4);
   const b = shift(toPx(edge.b), edge, thick + 4);
@@ -249,6 +254,29 @@ function drawDimension(edge, thick) {
     `<g transform="translate(${n(pos.x)} ${n(pos.y)}) rotate(${n(readable)})">` +
     `<rect x="-22" y="-7" width="44" height="14" fill="#fff"/>` +
     `${text(0, 0, formatFtIn(edge.length), 10, "middle", 400)}` +
+    `</g>`
+  );
+}
+
+function drawLooseWall(project, wall) {
+  const a = { x: wall.x1, y: wall.y1 };
+  const b = { x: wall.x2, y: wall.y2 };
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1e-9;
+  const edge = {
+    index: 0,
+    a,
+    b,
+    length: len,
+    ux: (b.x - a.x) / len,
+    uy: (b.y - a.y) / len,
+    nx: -(b.y - a.y) / len,
+    ny: (b.x - a.x) / len,
+  };
+  const thick = project.wall_thickness_ft * PX * 0.5;
+  return (
+    `<g data-wall="${esc(wall.id || "")}">` +
+    doubleSegment(edge, 0, len, thick) +
+    (len >= 1 ? drawDimension(edge, thick) : "") +
     `</g>`
   );
 }
@@ -273,8 +301,12 @@ export function renderPlanInner(projectInput) {
     parts.push(drawRoom(project, room, { dimensions: true, label: true, muted: !room.included }));
   });
   project.fixtures.forEach((fixture) => parts.push(drawFixture(fixture)));
+  (project.walls || []).forEach((wall) => parts.push(drawLooseWall(project, wall)));
   const all = [];
   project.rooms.forEach((room) => room.points.forEach((p) => all.push(p)));
+  (project.walls || []).forEach((wall) => {
+    all.push({ x: wall.x1, y: wall.y1 }, { x: wall.x2, y: wall.y2 });
+  });
   project.fixtures.forEach((fixture) => {
     all.push({ x: fixture.x, y: fixture.y });
     all.push({ x: fixture.x + fixture.width_ft, y: fixture.y + fixture.length_ft });

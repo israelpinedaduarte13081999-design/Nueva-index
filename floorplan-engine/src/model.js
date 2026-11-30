@@ -20,6 +20,7 @@ export function normalizeProject(input) {
     wall_thickness_ft: wall,
     rooms,
     fixtures: (src.fixtures || []).map(normalizeFixture),
+    walls: (src.walls || []).map(normalizeWall),
   };
 }
 
@@ -83,6 +84,16 @@ function resolveEdge(op, count) {
   const named = EDGE_INDEX[String(op.wall || op.edge || "").toLowerCase()];
   if (named != null && named < count) return named;
   return 0;
+}
+
+function normalizeWall(item, index) {
+  return {
+    id: item.id || `wall-${index + 1}`,
+    x1: Number(item.x1) || 0,
+    y1: Number(item.y1) || 0,
+    x2: Number(item.x2) || 0,
+    y2: Number(item.y2) || 0,
+  };
 }
 
 function normalizeFixture(item, index) {

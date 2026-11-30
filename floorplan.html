@@ -66,15 +66,12 @@
       <button type="button" data-tab="annotation">Annotation</button>
     </nav>
     <div class="toolbar" id="tools">
-      <button type="button" class="tool on" data-tool="select" title="Select">Select</button>
+      <button type="button" class="tool on" data-tool="select" title="Select">
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2.2 1.4 L2.2 12.2 L5.3 9.1 L8 13 L9.5 12.2 L6.8 8.3 L11 8.2 Z" fill="currentColor"></path></svg>
+        Select
+      </button>
       <span class="sep"></span>
-      <span class="menu">
-        <button type="button" class="tool" id="room-tool" data-tool="room">Room ▾</button>
-        <div class="pop" id="room-pop" hidden>
-          <button type="button" data-shape="rect">Rectangle</button>
-          <button type="button" data-shape="l">L-shape</button>
-        </div>
-      </span>
+      <button type="button" class="tool" id="room-tool" title="Room">Room</button>
       <button type="button" class="tool" data-tool="wall">Wall</button>
       <span class="sep"></span>
       <span class="menu">
@@ -158,7 +155,7 @@
   </footer>
   <script id="boot" type="application/json">{{ sketch|tojson }}</script>
   <script type="module">
-    import { PLAN_PX, edgesOf, pointOnEdge, projectWithTakeoff, rectanglePoints, renderPlanInner } from "/floorplan-engine/index.js";
+    import { PLAN_PX, edgesOf, formatFtIn, pointOnEdge, projectWithTakeoff, rectanglePoints, renderPlanInner } from "/floorplan-engine/index.js";
 
     const DOC = {{ doc_id|tojson }};
     const BACK = {{ volver|tojson }};
@@ -168,20 +165,19 @@
     if (!plan || typeof plan !== "object") plan = {};
     plan.rooms = Array.isArray(plan.rooms) ? plan.rooms : [];
     plan.fixtures = Array.isArray(plan.fixtures) ? plan.fixtures : [];
+    plan.walls = Array.isArray(plan.walls) ? plan.walls : [];
     plan.sketch_title = plan.sketch_title || "SKETCH1";
     plan.level = plan.level || "Main Level";
     plan.height_ft = plan.height_ft || 8;
     plan.wall_thickness_ft = plan.wall_thickness_ft || 1 / 3;
 
     let tool = "select";
-    let shape = "rect";
     let doorStyle = "standard";
     let hinge = "start";
     let swing = "in";
     let selection = null;
     let drag = null;
-    let chain = [];
-    let lbase = null;
+    let wallDrag = null;
     let dirty = false;
     let baseZoom = 1;
     const svg = document.getElementById("viewport");
@@ -243,10 +239,13 @@
     function wallCoords() {
       const xs = [], ys = [];
       plan.rooms.forEach((room) => polyOf(room).forEach((p) => { xs.push(p.x); ys.push(p.y); }));
+      (plan.walls || []).forEach((wall) => { xs.push(wall.x1, wall.x2); ys.push(wall.y1, wall.y2); });
       return { xs, ys };
     }
     function snapToWalls(value, axis) {
-      const list = axis === "x" ? wallCoords().xs : wallCoords().ys;
+      const coords = wallCoords();
+      if (wallDrag) { coords.xs.push(wallDrag.x); coords.ys.push(wallDrag.y); }
+      const list = axis === "x" ? coords.xs : coords.ys;
       let best = null;
       list.forEach((v) => {
         if (Math.abs(v - value) <= 0.5 && (best == null || Math.abs(v - value) < Math.abs(best - value))) best = v;
@@ -355,14 +354,21 @@
       paint();
     }
     function hint(text) { document.getElementById("hint").textContent = text; }
+    function stopDrawing() {
+      wallDrag = null;
+      drag = null;
+      document.getElementById("draft").innerHTML = "";
+      if (tool !== "select") setTool("select");
+      else hint("Pointer. Click a room to edit it, or drag it.");
+    }
     function setTool(next) {
+      if (next !== "wall") wallDrag = null;
       tool = next;
       document.querySelectorAll("[data-tool]").forEach((btn) => btn.classList.toggle("on", btn.dataset.tool === next));
       stage.classList.toggle("cross", next !== "select");
       const notes = {
-        select: "Click a room to edit it. Drag a room to move it. Drag empty space to pan.",
-        room: shape === "l" ? "Drag the outline, then drag the open corner." : "Drag a rectangle. Edges snap to the grid and to nearby walls.",
-        wall: "Click each corner. Click the first point again to close the room.",
+        select: "Pointer. Click a room to edit it. Drag a room to move it. Drag empty space to pan.",
+        wall: "Press, drag, and release to place one wall. Double-click or Escape returns to Select.",
         door: "Click a wall to place a " + doorStyle + " door.",
         window: "Click a wall to place a window.",
         missing: "Click a wall to open it with a missing wall.",
@@ -377,6 +383,43 @@
     function selectRoom(id) {
       selection = id ? { type: "room", id } : null;
       paint();
+    }
+    function boxesOverlap(a, b, gap) {
+      return a.x < b.x + b.w + gap && a.x + a.w + gap > b.x && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
+    }
+    function spawnStandardRoom() {
+      if (LOCKED) return;
+      wallDrag = null;
+      drag = null;
+      document.getElementById("draft").innerHTML = "";
+      const size = 12;
+      const gap = 1;
+      const occupied = plan.rooms.map((room) => bounds(polyOf(room)));
+      let x = 0;
+      let y = 0;
+      for (let guard = 0; guard < 80 && occupied.some((box) => boxesOverlap(box, { x, y, w: size, h: size }, gap)); guard += 1) {
+        x += size + gap;
+        if (x > size * 6) { x = 0; y += size + gap; }
+      }
+      addRect(snap(x), snap(y), size, size, "ROOM", true);
+      setTool("select");
+      const ready = projectWithTakeoff(plan).rooms.find((room) => room.id === selection.id);
+      const m = ready && ready.metrics;
+      hint(m ? `ROOM ${formatFtIn(size)} × ${formatFtIn(size)} · ${m.sf_floor.toFixed(2)} SF · ${m.lf_floor_perimeter.toFixed(2)} LF` : "ROOM added.");
+    }
+    function snapCorner(ft) {
+      return { x: snapToWalls(ft.x, "x"), y: snapToWalls(ft.y, "y") };
+    }
+    function showWallPreview(a, b) {
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 0.001;
+      const nx = -(b.y - a.y) / len;
+      const ny = (b.x - a.x) / len;
+      const off = 0.16;
+      const line = (dx, dy) => `<line x1="${(a.x + dx) * PX}" y1="${(a.y + dy) * PX}" x2="${(b.x + dx) * PX}" y2="${(b.y + dy) * PX}" stroke="#2c3a45" stroke-width="1.4"/>`;
+      const mx = ((a.x + b.x) / 2 + nx * 0.7) * PX;
+      const my = ((a.y + b.y) / 2 + ny * 0.7) * PX;
+      document.getElementById("draft").innerHTML = line(0, 0) + line(nx * off, ny * off) +
+        `<text x="${mx}" y="${my}" text-anchor="middle" font-size="12" fill="#1a1a1a" font-family="Arial,sans-serif">${formatFtIn(len)}</text>`;
     }
     function addRect(x, y, w, h, name, included) {
       if (w < 0) { x += w; w = -w; }
@@ -403,17 +446,6 @@
       const nr = pull(x + w, xs); w = nr - x;
       const nb = pull(y + h, ys); h = nb - y;
       return { x, y, w, h };
-    }
-    function cutL(outer, cut) {
-      const L = outer.x, T = outer.y, R = outer.x + outer.w, B = outer.y + outer.h;
-      const cl = Math.min(cut.x, cut.x + cut.w), cr = Math.max(cut.x, cut.x + cut.w);
-      const ct = Math.min(cut.y, cut.y + cut.h), cb = Math.max(cut.y, cut.y + cut.h);
-      const atL = Math.abs(cl - L) < 0.2, atR = Math.abs(cr - R) < 0.2, atT = Math.abs(ct - T) < 0.2, atB = Math.abs(cb - B) < 0.2;
-      if (atL && atT) return [{ x: cr, y: T }, { x: R, y: T }, { x: R, y: B }, { x: L, y: B }, { x: L, y: cb }, { x: cr, y: cb }];
-      if (atR && atT) return [{ x: L, y: T }, { x: cl, y: T }, { x: cl, y: cb }, { x: R, y: cb }, { x: R, y: B }, { x: L, y: B }];
-      if (atL && atB) return [{ x: L, y: T }, { x: R, y: T }, { x: R, y: B }, { x: cr, y: B }, { x: cr, y: ct }, { x: L, y: ct }];
-      if (atR && atB) return [{ x: L, y: T }, { x: R, y: T }, { x: R, y: ct }, { x: cl, y: ct }, { x: cl, y: B }, { x: L, y: B }];
-      return null;
     }
     function placeOpening(kind, ft) {
       const hit = closestEdge(ft, 1.1);
@@ -486,6 +518,7 @@
       if (!selection || LOCKED) return;
       if (selection.type === "room") plan.rooms = plan.rooms.filter((room) => room.id !== selection.id);
       else if (selection.type === "fixture") plan.fixtures = plan.fixtures.filter((item) => item.id !== selection.id);
+      else if (selection.type === "wall") plan.walls = (plan.walls || []).filter((wall) => wall.id !== selection.id);
       else if (selection.type === "opening") {
         const room = raw(selection.roomId);
         if (room) room.openings = (room.openings || []).filter((op) => op.id !== selection.id);
@@ -502,28 +535,21 @@
       document.getElementById("options").hidden = btn.dataset.tab !== "options";
       document.getElementById("annotation").hidden = btn.dataset.tab !== "annotation";
     }));
+    document.getElementById("room-tool").addEventListener("click", (ev) => {
+      ev.preventDefault();
+      document.getElementById("door-pop").hidden = true;
+      spawnStandardRoom();
+    });
     document.querySelectorAll("[data-tool]").forEach((btn) => btn.addEventListener("click", (ev) => {
-      if (btn.id === "room-tool" && tool === "room") {
-        document.getElementById("room-pop").hidden = !document.getElementById("room-pop").hidden;
-        ev.stopPropagation();
-        return;
-      }
       if (btn.id === "door-tool" && tool === "door") {
         document.getElementById("door-pop").hidden = !document.getElementById("door-pop").hidden;
         ev.stopPropagation();
         return;
       }
-      document.getElementById("room-pop").hidden = true;
       document.getElementById("door-pop").hidden = true;
-      setTool(btn.dataset.tool);
+      if (btn.dataset.tool === "select") stopDrawing();
+      else setTool(btn.dataset.tool);
     }));
-    document.getElementById("room-pop").addEventListener("click", (ev) => {
-      const choice = ev.target.closest("[data-shape]");
-      if (!choice) return;
-      shape = choice.dataset.shape;
-      document.getElementById("room-pop").hidden = true;
-      setTool("room");
-    });
     document.getElementById("door-pop").addEventListener("click", (ev) => {
       const choice = ev.target.closest("[data-door]");
       if (!choice) return;
@@ -584,7 +610,7 @@
     document.getElementById("zoom-out").addEventListener("click", () => { view.w *= 1.15; view.h *= 1.15; applyView(); });
     document.getElementById("fit").addEventListener("click", () => {
       const inner = renderPlanInner(plan);
-      if (!plan.rooms.length && !plan.fixtures.length) view = { x: -80, y: -80, w: 1400, h: 860 };
+      if (!plan.rooms.length && !plan.fixtures.length && !(plan.walls || []).length) view = { x: -80, y: -80, w: 1400, h: 860 };
       else {
         const pad = 50;
         view = { x: inner.view.minX - pad, y: inner.view.minY - pad, w: inner.view.width + pad * 2, h: inner.view.height + pad * 2 };
@@ -593,7 +619,7 @@
       applyView();
     });
     document.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape") { chain = []; lbase = null; drag = null; document.getElementById("draft").innerHTML = ""; hint("Canceled."); }
+      if (ev.key === "Escape") stopDrawing();
       if ((ev.key === "Delete" || ev.key === "Backspace") && document.activeElement && document.activeElement.tagName !== "INPUT") removeSelection();
     });
     svg.addEventListener("wheel", (ev) => {
@@ -619,6 +645,13 @@
         return;
       }
       if (LOCKED && tool !== "select") return;
+      if (tool === "wall") {
+        if (ev.button !== 0 || ev.detail > 1) { wallDrag = null; return; }
+        const p = snapCorner(ft);
+        wallDrag = { x: p.x, y: p.y };
+        showWallPreview(p, p);
+        return;
+      }
       if (tool === "door") return placeOpening("door", ft);
       if (tool === "window") return placeOpening("window", ft);
       if (tool === "missing") return placeOpening("missing_wall", ft);
@@ -631,30 +664,14 @@
         setTool("vertex");
         return;
       }
-      if (tool === "wall") {
-        if (LOCKED) return;
-        const p = { x: snapToWalls(ft.x, "x"), y: snapToWalls(ft.y, "y") };
-        if (chain.length >= 3 && Math.hypot(p.x - chain[0].x, p.y - chain[0].y) < 0.6) {
-          const room = { id: uid("room"), name: "Room", included: true, height_ft: 8, openings: [], polygon: chain.slice() };
-          const b = bounds(chain);
-          room.x = b.x; room.y = b.y; room.width_ft = b.w; room.length_ft = b.h;
-          plan.rooms.push(room);
-          selection = { type: "room", id: room.id };
-          chain = [];
-          markDirty();
-          paint();
-          return;
-        }
-        chain.push(p);
-        hint("Corner " + chain.length + ". Click the first point to close.");
-        return;
-      }
-      if (tool === "room" || tool === "area" || tool === "block" || (tool === "room" && shape === "l")) {
+      if (tool === "area" || tool === "block") {
         drag = { kind: tool === "block" ? "block" : "rect", x: snap(ft.x), y: snap(ft.y) };
         return;
       }
       const hitRoom = roomAt(ft);
       const fixture = ev.target.closest && ev.target.closest("[data-fixture]");
+      const wallHit = ev.target.closest && ev.target.closest("[data-wall]");
+      if (wallHit) { selection = { type: "wall", id: wallHit.dataset.wall }; paint(); return; }
       if (fixture) { selection = { type: "fixture", id: fixture.dataset.fixture }; paint(); return; }
       if (hitRoom) {
         selection = { type: "room", id: hitRoom };
@@ -668,10 +685,8 @@
     });
     svg.addEventListener("pointermove", (ev) => {
       const ft = clientToFt(ev);
-      if (!drag && tool === "wall" && chain.length) {
-        const p = { x: snap(ft.x), y: snap(ft.y) };
-        const pts = chain.concat([p]).map((point) => `${point.x * PX},${point.y * PX}`).join(" ");
-        document.getElementById("draft").innerHTML = `<polyline points="${pts}" fill="none" stroke="#2c3a45" stroke-width="1.4"/>`;
+      if (wallDrag) {
+        showWallPreview(wallDrag, snapCorner(ft));
         return;
       }
       if (!drag) return;
@@ -712,7 +727,26 @@
       document.getElementById("draft").innerHTML = `<rect x="${Math.min(x, x + w) * PX}" y="${Math.min(y, y + h) * PX}" width="${Math.abs(w) * PX}" height="${Math.abs(h) * PX}" fill="rgba(111,143,120,.15)" stroke="#2c3a45" stroke-width="1.3"/>`;
       drag.w = w; drag.h = h;
     });
+    svg.addEventListener("pointerup", (ev) => {
+      if (!wallDrag) return;
+      const start = wallDrag;
+      wallDrag = null;
+      document.getElementById("draft").innerHTML = "";
+      if (ev.detail > 1 || LOCKED) return;
+      const end = snapCorner(clientToFt(ev));
+      const len = Math.hypot(end.x - start.x, end.y - start.y);
+      if (len < 0.25) return;
+      plan.walls.push({ id: uid("wall"), x1: start.x, y1: start.y, x2: end.x, y2: end.y });
+      selection = { type: "wall", id: plan.walls[plan.walls.length - 1].id };
+      markDirty();
+      paint();
+    });
+    svg.addEventListener("dblclick", (ev) => {
+      ev.preventDefault();
+      stopDrawing();
+    });
     window.addEventListener("pointerup", () => {
+      if (wallDrag) return;
       if (!drag || drag.kind === "pan" || drag.kind === "vertex" || drag.kind === "move") { drag = null; return; }
       let rect = { x: drag.x, y: drag.y, w: drag.w || 0, h: drag.h || 0 };
       if (rect.w < 0) { rect.x += rect.w; rect.w = -rect.w; }
@@ -725,20 +759,7 @@
           plan.fixtures.push(item);
           selection = { type: "fixture", id: item.id };
           markDirty();
-        } else if (tool === "room" && shape === "l" && !lbase) {
-          lbase = rect;
-          hint("Now drag the open corner, touching the outside of this outline.");
-        } else if (tool === "room" && shape === "l" && lbase) {
-          const pts = cutL(lbase, rect);
-          if (pts) {
-            const room = { id: uid("room"), name: "Room", included: true, height_ft: 8, openings: [], polygon: pts };
-            writePoly(room, pts);
-            plan.rooms.push(room);
-            selection = { type: "room", id: room.id };
-            markDirty();
-          } else addRect(lbase.x, lbase.y, lbase.w, lbase.h, "Room", true);
-          lbase = null;
-        } else addRect(rect.x, rect.y, rect.w, rect.h, tool === "area" ? "Area" : "Room", true);
+        } else addRect(rect.x, rect.y, rect.w, rect.h, "Area", true);
       }
       drag = null;
       paint();
