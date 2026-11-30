@@ -184,6 +184,7 @@
     img.plano { display: block; max-width: 100%; max-height: 420px; margin: 8px 0 12px; border: 1px solid #dbe3ee; }
     .room-sheet { break-before: page; page-break-before: always; break-inside: avoid; page-break-inside: avoid; }
     .room-sheet svg, .plan-end svg { display: block; max-width: 100%; height: auto; }
+    table.room-items th, table.room-items td { width: auto !important; font-size: 8pt; }
     .plan-end { break-inside: avoid; page-break-inside: avoid; margin-top: 14px; }
     .logo-empresa { display: block; max-height: 42px; width: auto; margin-bottom: 6px; }
   </style>
@@ -192,35 +193,30 @@
   {% set d = documento or {} %}
   {% set es_invoice = (d.tipo == "invoice") %}
 
-  {% if es_invoice %}
-  <div class="brand-banner">
-    <div class="company">{{ d.empresa or "" }}</div>
-    <div class="doc-type">INVOICE</div>
-    {% if d.servicio %}<div class="muted-light">{{ d.servicio }}</div>{% endif %}
-    {% if d.folio %}<div class="folio"># {{ d.folio }}</div>{% endif %}
-    {% if d.fecha %}<div class="muted-light">Date: {{ d.fecha }}</div>{% endif %}
-    {% if d.vencimiento %}<div class="muted-light">Due: {{ d.vencimiento }}</div>{% endif %}
-  </div>
-  {% else %}
   <div class="head">
     <div class="head-left">
-      <div class="brand">{{ d.empresa or "" }}</div>
-      {% if d.representante %}<div class="muted">{{ d.representante }}</div>{% endif %}
-      {% if d.empresa_email %}<div class="muted">{{ d.empresa_email }}</div>{% endif %}
-      {% if d.empresa_telefono %}<div class="muted">{{ d.empresa_telefono }}</div>{% endif %}
-      {% if d.servicio %}<div class="muted">{{ d.servicio }}</div>{% endif %}
+      <div class="muted">Insured / Property</div>
+      <strong>{{ d.cliente or "" }}</strong>
+      {% if d.direccion %}<div>{{ d.direccion }}</div>{% endif %}
+      {% if d.cliente_telefono %}<div class="muted">{{ d.cliente_telefono }}</div>{% endif %}
+      {% if d.cliente_email %}<div class="muted">{{ d.cliente_email }}</div>{% endif %}
+      {% if d.folio %}<div class="muted">Estimate: {{ d.folio }}</div>{% endif %}
     </div>
     <div class="head-right">
-      <h1>{{ d.tipo_label or "Document" }}</h1>
-      {% if d.folio %}<div><strong># {{ d.folio }}</strong></div>{% endif %}
-      {% if d.fecha %}<div class="muted">Date: {{ d.fecha }}</div>{% endif %}
-      {% if d.vencimiento %}<div class="muted">Due: {{ d.vencimiento }}</div>{% endif %}
+      <div class="muted">{{ d.tipo_label or "Estimate" }}</div>
+      {% if d.fecha %}<div>Date: {{ d.fecha }}</div>{% endif %}
     </div>
   </div>
-  {% endif %}
-
   <table class="partes">
     <tr>
+      <td>
+        <span class="label">Reference</span>
+        <strong>{{ d.empresa or "" }}</strong>
+        {% if d.representante %}<div class="muted">{{ d.representante }}</div>{% endif %}
+        {% if d.empresa_direccion %}<div class="muted">{{ d.empresa_direccion }}</div>{% endif %}
+        {% if d.empresa_telefono %}<div class="muted">{{ d.empresa_telefono }}</div>{% endif %}
+        {% if d.empresa_email %}<div class="muted">{{ d.empresa_email }}</div>{% endif %}
+      </td>
       <td>
         <span class="label">Contractor</span>
         {% if d.logo %}<img class="logo-empresa" src="{{ d.logo }}" alt="">{% endif %}
@@ -230,15 +226,14 @@
         {% if d.empresa_telefono %}<div class="muted">{{ d.empresa_telefono }}</div>{% endif %}
         {% if d.empresa_email %}<div class="muted">{{ d.empresa_email }}</div>{% endif %}
       </td>
-      <td>
-        <span class="label">Reference</span>
-        <strong>{{ d.empresa or "" }}</strong>
-        {% if d.empresa_direccion %}<div class="muted">{{ d.empresa_direccion }}</div>{% endif %}
-        {% if d.empresa_telefono %}<div class="muted">{{ d.empresa_telefono }}</div>{% endif %}
-        {% if d.empresa_email %}<div class="muted">{{ d.empresa_email }}</div>{% endif %}
-        {% if d.cliente %}<div class="muted">{{ d.cliente }}</div>{% endif %}
-        {% if d.direccion %}<div class="muted">{{ d.direccion }}</div>{% endif %}
-      </td>
+    </tr>
+    <tr>
+      <td><span class="label">Claim Number</span>{{ d.claim_number or "—" }}</td>
+      <td><span class="label">Policy Number</span>{{ d.policy_number or "—" }}</td>
+    </tr>
+    <tr>
+      <td><span class="label">Type of Loss</span>{{ d.type_of_loss or "—" }}</td>
+      <td><span class="label">Price List</span>{{ d.price_list or "—" }}</td>
     </tr>
   </table>
 
@@ -412,8 +407,8 @@
     {% set m = hab.metrics or {} %}
     <p class="muted">{{ "%.2f"|format(m.sf_floor or 0) }} SF Floor · {{ "%.2f"|format(m.sy_flooring or 0) }} SY Flooring · {{ "%.2f"|format(m.lf_floor_perimeter or 0) }} LF Floor Perimeter · {{ "%.2f"|format(m.sf_walls or 0) }} SF Walls · {{ "%.2f"|format(m.sf_ceiling or 0) }} SF Ceiling</p>
     {% if hab.filas %}
-    <table class="items">
-      <thead><tr><th>Description</th><th class="num">QTY</th><th>Unit</th><th class="num">Unit Price</th><th class="num">Total</th></tr></thead>
+    <table class="items room-items">
+      <thead><tr><th>Description</th><th class="num">QTY</th><th>Unit</th><th class="num">Unit Price</th><th class="num">Tax</th><th class="num">O&amp;P</th><th class="num">RCV</th><th class="num">Deprec.</th><th class="num">ACV</th></tr></thead>
       <tbody>
         {% for f in hab.filas %}
         <tr>
@@ -421,7 +416,11 @@
           <td class="num">{{ f.cantidad_txt }}</td>
           <td>{{ f.unidad }}</td>
           <td class="num">{{ f.precio_txt }}</td>
-          <td class="num">{{ f.subtotal_txt }}</td>
+          <td class="num">{{ f.tax_amt_txt or f.tax_txt }}</td>
+          <td class="num">{{ f.op_txt }}</td>
+          <td class="num">{{ f.rcv_txt }}</td>
+          <td class="num">{{ f.deprec_txt }}</td>
+          <td class="num">{{ f.acv_txt }}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -429,11 +428,17 @@
     {% endif %}
   </section>
   {% endfor %}
-  {% if d.plano_completo_svg %}
   <section class="plan-end">
+    <h2>Summary</h2>
+    <div class="totales" style="width:280px;margin-left:auto;">
+      <div class="fila"><span>Overhead (10%)</span><strong>{{ d.overhead_txt or "$0.00" }}</strong></div>
+      <div class="fila"><span>Profit (10%)</span><strong>{{ d.profit_txt or "$0.00" }}</strong></div>
+      <div class="fila grand"><span>Grand Total</span><strong>{{ d.grand_txt or d.total_txt or "—" }}</strong></div>
+    </div>
+    {% if d.plano_completo_svg %}
     <h2>SKETCH1 - Main Level</h2>
     {{ d.plano_completo_svg|safe }}
+    {% endif %}
   </section>
-  {% endif %}
 </body>
 </html>

@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Floor plan</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #1c2430; background: #f4f6f8; }
+    header { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 12px 16px; background: #fff; border-bottom: 1px solid #d5dbe3; }
+    header h1 { margin: 0; font-size: 18px; }
+    header p { margin: 2px 0 0; color: #667; font-size: 12px; }
+    header .actions { display: flex; gap: 8px; }
+    button { font: inherit; border: 1px solid #c5ced8; background: #fff; border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+    button.primary { background: #16324f; color: #fff; border-color: #16324f; }
+    .layout { display: grid; grid-template-columns: 380px 1fr; min-height: calc(100vh - 62px); }
+    aside { background: #fff; border-right: 1px solid #d5dbe3; overflow: auto; padding: 14px; }
+    main { padding: 16px; display: grid; gap: 14px; align-content: start; }
+    .card { background: #fff; border: 1px solid #d5dbe3; border-radius: 10px; padding: 12px; }
+    .room-btn { display: flex; justify-content: space-between; width: 100%; text-align: left; margin-bottom: 6px; }
+    .room-btn.on { border-color: #16324f; background: #f3f7fb; }
+    label { display: grid; gap: 4px; font-size: 12px; margin-bottom: 8px; }
+    input, select { font: inherit; padding: 6px 8px; border: 1px solid #c5ced8; border-radius: 6px; width: 100%; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .opening { border-top: 1px solid #e6ebf0; padding-top: 8px; margin-top: 8px; }
+    svg { width: 100%; height: auto; }
+    .status { font-size: 13px; color: #16324f; min-height: 1.2em; }
+    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Floor plan</h1>
+      <p id="meta"></p>
+    </div>
+    <div class="actions">
+      <button type="button" id="back">Back to estimate</button>
+      <button type="button" class="primary" id="save"{% if inmutable %} disabled{% endif %}>Guardar plano</button>
+    </div>
+  </header>
+  <div class="layout">
+    <aside>
+      <div class="actions" style="margin-bottom:10px">
+        <button type="button" id="add-room">Add room</button>
+        <button type="button" id="add-opening">Add opening</button>
+      </div>
+      <div id="rooms"></div>
+      <form id="form"></form>
+      <p class="status" id="status"></p>
+    </aside>
+    <main>
+      <section class="card">
+        <h2>Room</h2>
+        <div id="crop"></div>
+        <p id="metrics"></p>
+      </section>
+      <section class="card">
+        <h2>SKETCH1 - Main Level</h2>
+        <div id="plan"></div>
+      </section>
+    </main>
+  </div>
+  <script id="boot" type="application/json">{{ sketch|tojson }}</script>
+  <script type="module">
+    import { projectWithTakeoff, renderFullPlanSVG, renderRoomCropSVG } from "/floorplan-engine/index.js";
+
+    const DOC = {{ doc_id|tojson }};
+    const BACK = {{ volver|tojson }};
+    let plan = JSON.parse(document.getElementById("boot").textContent || "{}");
+    if (!plan || typeof plan !== "object") plan = {};
+    plan.rooms = Array.isArray(plan.rooms) ? plan.rooms : [];
+    plan.fixtures = Array.isArray(plan.fixtures) ? plan.fixtures : [];
+    plan.sketch_title = plan.sketch_title || "SKETCH1";
+    plan.level = plan.level || "Main Level";
+    plan.height_ft = plan.height_ft || 8;
+    plan.wall_thickness_ft = plan.wall_thickness_ft || 0.333333;
+    let selected = plan.rooms[0]?.id || "";
+
+    document.getElementById("meta").textContent = {{ folio|tojson }} + ({{ cliente|tojson }} ? " · " + {{ cliente|tojson }} : "");
+
+    function splitFt(feet) {
+      const total = Math.round((Number(feet) || 0) * 12);
+      return { ft: Math.floor(total / 12), inch: total % 12 };
+    }
+    function joinFt(ft, inch) {
+      return (Number(ft) || 0) + (Number(inch) || 0) / 12;
+    }
+    function esc(value) {
+      return String(value ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    }
+
+    function paint() {
+      const ready = projectWithTakeoff(plan);
+      if (!ready.rooms.some((room) => room.id === selected)) selected = ready.rooms[0]?.id || "";
+      const current = ready.rooms.find((room) => room.id === selected);
+      document.getElementById("crop").innerHTML = current ? renderRoomCropSVG(plan, current.id) : "";
+      document.getElementById("plan").innerHTML = ready.rooms.length ? renderFullPlanSVG(plan) : "";
+      const m = current && current.metrics;
+      document.getElementById("metrics").textContent = m
+        ? `${m.sf_floor.toFixed(2)} SF floor · ${m.lf_floor_perimeter.toFixed(2)} LF floor perimeter · ${m.sf_walls.toFixed(2)} SF walls`
+        : "";
+      document.getElementById("rooms").innerHTML = ready.rooms.map((room) =>
+        `<button type="button" class="room-btn${room.id === selected ? " on" : ""}" data-id="${esc(room.id)}"><span>${esc(room.name)}</span><span>${room.included ? room.metrics.sf_floor.toFixed(2) + " SF" : "Plan only"}</span></button>`
+      ).join("");
+      const form = document.getElementById("form");
+      if (document.activeElement && form.contains(document.activeElement)) return;
+      const source = plan.rooms.find((room) => room.id === selected);
+      if (!source) { form.innerHTML = ""; return; }
+      const w = splitFt(source.width_ft);
+      const l = splitFt(source.length_ft);
+      const h = splitFt(source.height_ft || 8);
+      const rect = !source.polygon;
+      form.innerHTML =
+        `<label>Name<input name="name" value="${esc(source.name || "")}"></label>` +
+        `<label>Included in the estimate<select name="included"><option value="true"${source.included !== false ? " selected" : ""}>Yes</option><option value="false"${source.included === false ? " selected" : ""}>No, plan only</option></select></label>` +
+        (rect
+          ? `<div class="grid"><label>Width ft<input name="w_ft" type="number" min="0" step="1" value="${w.ft}"></label><label>in<input name="w_in" type="number" min="0" max="11" step="1" value="${w.inch}"></label>` +
+            `<label>Length ft<input name="l_ft" type="number" min="0" step="1" value="${l.ft}"></label><label>in<input name="l_in" type="number" min="0" max="11" step="1" value="${l.inch}"></label></div>`
+          : `<p>This room uses a custom outline. Name, height, openings, and included can still be edited.</p>`) +
+        `<div class="grid"><label>Ceiling ft<input name="h_ft" type="number" min="0" step="1" value="${h.ft}"></label><label>in<input name="h_in" type="number" min="0" max="11" step="1" value="${h.inch}"></label></div>` +
+        `<h3>Openings</h3>` +
+        (source.openings || []).map((op, index) => {
+          const width = splitFt(op.width_ft);
+          const offset = splitFt(op.offset_ft);
+          return `<div class="opening" data-opening="${index}">` +
+            `<label>Type<select name="kind">${["door","window","missing_wall"].map((kind) => `<option${op.kind === kind ? " selected" : ""}>${kind}</option>`).join("")}</select></label>` +
+            `<label>Wall<select name="wall">${["north","east","south","west"].map((wall) => `<option value="${wall}"${(op.wall || ["north","east","south","west"][op.edge] || "north") === wall ? " selected" : ""}>${wall}</option>`).join("")}</select></label>` +
+            `<div class="grid"><label>Offset ft<input name="o_ft" type="number" min="0" step="1" value="${offset.ft}"></label><label>in<input name="o_in" type="number" min="0" max="11" step="1" value="${offset.inch}"></label>` +
+            `<label>Width ft<input name="d_ft" type="number" min="0" step="1" value="${width.ft}"></label><label>in<input name="d_in" type="number" min="0" max="11" step="1" value="${width.inch}"></label></div>` +
+            `</div>`;
+        }).join("");
+    }
+
+    function readForm() {
+      const form = document.getElementById("form");
+      const source = plan.rooms.find((room) => room.id === selected);
+      if (!form || !source) return;
+      const data = new FormData(form);
+      source.name = String(data.get("name") || "ROOM").toUpperCase();
+      source.included = data.get("included") !== "false";
+      source.height_ft = joinFt(data.get("h_ft"), data.get("h_in")) || 8;
+      if (!source.polygon) {
+        source.width_ft = Math.max(joinFt(data.get("w_ft"), data.get("w_in")), 0.5);
+        source.length_ft = Math.max(joinFt(data.get("l_ft"), data.get("l_in")), 0.5);
+      }
+      form.querySelectorAll("[data-opening]").forEach((row) => {
+        const op = source.openings[Number(row.dataset.opening)];
+        if (!op) return;
+        op.kind = row.querySelector("[name=kind]").value;
+        if (!source.polygon) {
+          op.wall = row.querySelector("[name=wall]").value;
+          delete op.edge;
+        }
+        op.offset_ft = joinFt(row.querySelector("[name=o_ft]").value, row.querySelector("[name=o_in]").value);
+        op.width_ft = Math.max(joinFt(row.querySelector("[name=d_ft]").value, row.querySelector("[name=d_in]").value), 0.25);
+        if (op.kind === "window") op.height_ft = op.height_ft || 3;
+        else op.height_ft = op.height_ft || 6.6666666667;
+      });
+    }
+
+    document.getElementById("rooms").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-id]");
+      if (!button) return;
+      readForm();
+      selected = button.dataset.id;
+      paint();
+    });
+    document.getElementById("form").addEventListener("input", () => { readForm(); paint(); });
+    document.getElementById("add-room").addEventListener("click", () => {
+      const id = "room-" + Date.now();
+      plan.rooms.push({ id, name: "NEW ROOM", included: true, x: 0, y: plan.rooms.length * 12, width_ft: 10, length_ft: 10, height_ft: 8, openings: [] });
+      selected = id;
+      paint();
+    });
+    document.getElementById("add-opening").addEventListener("click", () => {
+      const source = plan.rooms.find((room) => room.id === selected);
+      if (!source) return;
+      source.openings = source.openings || [];
+      source.openings.push({ kind: "door", wall: "south", offset_ft: 1, width_ft: 2.5, height_ft: 6.6666666667, swing: "in", hinge: "start", opens_into: "EXTERIOR" });
+      paint();
+    });
+    document.getElementById("back").addEventListener("click", () => { location.href = BACK; });
+    document.getElementById("save").addEventListener("click", async () => {
+      readForm();
+      const status = document.getElementById("status");
+      status.textContent = "Saving…";
+      const res = await fetch("/api/proyecto/" + encodeURIComponent(DOC) + "/sketch", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({ sketch_data: plan })
+      });
+      if (!res.ok) {
+        status.textContent = "Could not save the plan.";
+        return;
+      }
+      location.href = BACK;
+    });
+    paint();
+  </script>
+</body>
+</html>

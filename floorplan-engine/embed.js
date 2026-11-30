@@ -105,8 +105,13 @@ function filaMedida(area, match, key, label, qty, unit) {
   ponerCantidad(row, qty);
 }
 
-function sincronizarCantidades() {
-  if (syncing || !engineReady() || window.isLoadingEstimate) return;
+function sincronizarCantidades(intento) {
+  if (!engineReady()) return;
+  if (window.isLoadingEstimate) {
+    if ((intento || 0) < 40) setTimeout(() => sincronizarCantidades((intento || 0) + 1), 50);
+    return;
+  }
+  if (syncing) return;
   syncing = true;
   try {
     const ready = projectWithTakeoff(plan);
@@ -158,24 +163,37 @@ window.qbFloorplanReset = () => reset();
 window.qbFloorplanHtmlPdf = () => {
   const ready = projectWithTakeoff(plan);
   if (!ready.rooms.length) return "";
+  const money = (n) => Number(n || 0).toLocaleString("en-US", { style: "currency", currency: "USD" });
   const rooms = ready.rooms.filter((room) => room.included).map((room) => {
     const area = document.querySelector(`#areas .area[data-room-id="${CSS.escape(room.id)}"]`);
     const rows = area ? [...area.querySelectorAll("tbody tr.fila-trabajo")].map((row) => {
       const desc = row.querySelector(".item-desc, .description")?.value || "";
-      const qty = row.querySelector(".input-cantidad, .quantity")?.value || "";
+      const qty = Number(row.querySelector(".input-cantidad, .quantity")?.value) || 0;
       const unit = row.querySelector(".select-unidad")?.value || "";
-      const price = row.querySelector(".price")?.value || "";
-      return `<tr><td>${escapeAttr(desc)}</td><td style="text-align:right">${escapeAttr(qty)}</td><td>${escapeAttr(unit)}</td><td style="text-align:right">${escapeAttr(price)}</td></tr>`;
+      const price = Number(row.querySelector(".price")?.value) || 0;
+      const taxPct = Number(row.querySelector(".tax")?.value) || 0;
+      const ext = qty * price;
+      const tax = ext * taxPct / 100;
+      const conOp = (document.getElementById("select-tipo-contratista")?.value || "general") !== "sub";
+      const op = conOp ? ext * 0.2 : 0;
+      const rcv = ext + tax + op;
+      return `<tr><td>${escapeAttr(desc)}</td><td style="text-align:right">${escapeAttr(String(qty))}</td><td>${escapeAttr(unit)}</td><td style="text-align:right">${money(price)}</td><td style="text-align:right">${money(tax)}</td><td style="text-align:right">${money(op)}</td><td style="text-align:right">${money(rcv)}</td><td style="text-align:right">${money(0)}</td><td style="text-align:right">${money(rcv)}</td></tr>`;
     }).join("") : "";
     const m = room.metrics;
-    return `<section style="break-before:page;page-break-before:always;break-inside:avoid;page-break-inside:avoid">` +
-      `<h2 style="font-family:Arial,sans-serif">${escapeAttr(room.name)}</h2>` +
+    return `<section style="break-before:page;page-break-before:always;break-inside:avoid;page-break-inside:avoid;font-family:Arial,sans-serif">` +
+      `<h2>${escapeAttr(room.name)}</h2>` +
       renderRoomCropSVG(plan, room.id) +
-      `<p style="font-family:Arial,sans-serif">${m.sf_floor.toFixed(2)} SF Floor · ${m.sy_flooring.toFixed(2)} SY Flooring · ${m.lf_floor_perimeter.toFixed(2)} LF Floor Perimeter · ${m.sf_walls.toFixed(2)} SF Walls · ${m.sf_ceiling.toFixed(2)} SF Ceiling</p>` +
-      `<table style="width:100%;border-collapse:collapse;font-family:Arial,sans-serif"><thead><tr><th>Description</th><th>QTY</th><th>Unit</th><th>Unit Price</th></tr></thead><tbody>${rows}</tbody></table>` +
+      `<p>${m.sf_floor.toFixed(2)} SF Floor · ${m.sy_flooring.toFixed(2)} SY Flooring · ${m.lf_floor_perimeter.toFixed(2)} LF Floor Perimeter · ${m.sf_walls.toFixed(2)} SF Walls · ${m.sf_ceiling.toFixed(2)} SF Ceiling</p>` +
+      `<table style="width:100%;border-collapse:collapse;font-size:9pt"><thead><tr><th>Description</th><th>QTY</th><th>Unit</th><th>Unit Price</th><th>Tax</th><th>O&amp;P</th><th>RCV</th><th>Deprec.</th><th>ACV</th></tr></thead><tbody>${rows}</tbody></table>` +
       `</section>`;
   }).join("");
-  return rooms + `<section style="break-inside:avoid;page-break-inside:avoid;margin-top:16px">${renderFullPlanSVG(plan)}</section>`;
+  const sub = Number(String(document.getElementById("val-subtotal-base")?.textContent || "").replace(/[^0-9.-]/g, "")) || 0;
+  const grand = Number(String(document.getElementById("val-total-general")?.textContent || "").replace(/[^0-9.-]/g, "")) || 0;
+  const conOp = (document.getElementById("select-tipo-contratista")?.value || "general") !== "sub";
+  const recap = `<section style="break-inside:avoid;page-break-inside:avoid;margin-top:16px;font-family:Arial,sans-serif">` +
+    `<h2>Summary</h2><p>Overhead (10%) ${money(conOp ? sub * 0.1 : 0)}<br>Profit (10%) ${money(conOp ? sub * 0.1 : 0)}<br><strong>Grand Total ${money(grand || (conOp ? sub * 1.2 : sub))}</strong></p>` +
+    `<h2>SKETCH1 - Main Level</h2>${renderFullPlanSVG(plan)}</section>`;
+  return rooms + recap;
 };
 window.QuantixFloorplan = { renderRoomCropSVG, renderFullPlanSVG, renderEstimateHTML, projectWithTakeoff };
 

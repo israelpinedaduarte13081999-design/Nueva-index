@@ -2205,6 +2205,7 @@
           <div class="field-row"><label for="companyPhone" data-i18n="phone">Phone</label><input id="companyPhone"></div>
           <div class="field-row"><label for="companyAddress">Address</label><input id="companyAddress" value=""></div>
           <div class="field-row"><label for="service" id="serviceLabel" data-i18n="service">Service</label><input id="service" value="Cabinet installation"></div>
+          <div class="field-row"><label for="companyLogo">Logo</label><input id="companyLogo" type="file" accept="image/*"><input id="companyLogoData" type="hidden" value=""><img id="companyLogoPreview" alt="" hidden style="max-height:42px;margin-top:6px"></div>
           </form>
         </section>
         <section class="tech-card client-details-card" id="clientDetailsCard">
@@ -2223,6 +2224,10 @@
             <div class="field-row"><label for="clientState">State</label><select id="clientState"><option value="AL">AL - Alabama</option><option value="AK">AK - Alaska</option><option value="AZ">AZ - Arizona</option><option value="AR">AR - Arkansas</option><option value="CA">CA - California</option><option value="CO">CO - Colorado</option><option value="CT">CT - Connecticut</option><option value="DE">DE - Delaware</option><option value="FL">FL - Florida</option><option value="GA" selected>GA - Georgia</option><option value="HI">HI - Hawaii</option><option value="ID">ID - Idaho</option><option value="IL">IL - Illinois</option><option value="IN">IN - Indiana</option><option value="IA">IA - Iowa</option><option value="KS">KS - Kansas</option><option value="KY">KY - Kentucky</option><option value="LA">LA - Louisiana</option><option value="ME">ME - Maine</option><option value="MD">MD - Maryland</option><option value="MA">MA - Massachusetts</option><option value="MI">MI - Michigan</option><option value="ND">ND - North Dakota</option><option value="NE">NE - Nebraska</option><option value="NV">NV - Nevada</option><option value="NH">NH - New Hampshire</option><option value="NJ">NJ - New Jersey</option><option value="NM">NM - New Mexico</option><option value="NY">NY - New York</option><option value="NC">NC - North Carolina</option><option value="OH">OH - Ohio</option><option value="OK">OK - Oklahoma</option><option value="OR">OR - Oregon</option><option value="PA">PA - Pennsylvania</option><option value="RI">RI - Rhode Island</option><option value="SC">SC - South Carolina</option><option value="SD">SD - South Dakota</option><option value="TN">TN - Tennessee</option><option value="TX">TX - Texas</option><option value="UT">UT - Utah</option><option value="VT">VT - Vermont</option><option value="VA">VA - Virginia</option><option value="WA">WA - Washington</option><option value="WV">WV - West Virginia</option><option value="WI">WI - Wisconsin</option><option value="WY">WY - Wyoming</option><option value="MN">MN - Minnesota</option><option value="MS">MS - Mississippi</option><option value="MO">MO - Missouri</option><option value="MT">MT - Montana</option></select></div>
             <div class="field-row"><label for="clientZip">ZIP</label><input id="clientZip" placeholder="30060"></div>
           </div>
+          <div class="field-row"><label for="claimNumber">Claim Number</label><input id="claimNumber" value=""></div>
+          <div class="field-row"><label for="policyNumber">Policy Number</label><input id="policyNumber" value=""></div>
+          <div class="field-row"><label for="typeOfLoss">Type of Loss</label><input id="typeOfLoss" value=""></div>
+          <div class="field-row"><label for="priceList">Price List</label><input id="priceList" value=""></div>
           <div class="client-print-line" id="clientPrintContact" hidden></div>
           <div class="client-print-line" id="clientPrintLine" hidden></div>
         </section>
@@ -2276,7 +2281,7 @@
         <div id="plans-notes" class="plans-notes" hidden></div>
         <div id="plans-tables" hidden></div>
       </section>
-      <section class="plans-panel no-print" id="floorplan-panel" aria-label="Floor plan">
+      <section class="plans-panel no-print" id="floorplan-panel" hidden aria-label="Floor plan">
         <div class="plans-panel-head">
           <div>
             <h3>Floor plan</h3>
@@ -6827,6 +6832,19 @@
     }
     function openBusinessProfile(){ const saved=JSON.parse(localStorage.getItem(businessProfileStorageKey)||'null')||{name:document.querySelector('#company').value,representative:document.querySelector('#representative').value,email:document.querySelector('#email').value,phone:document.querySelector('#companyPhone').value,service:document.querySelector('#service').value}; Object.entries({businessName:saved.name,businessRepresentative:saved.representative,businessEmail:saved.email,businessPhone:saved.phone,businessService:saved.service}).forEach(([id,value])=>document.querySelector('#'+id).value=value||''); document.querySelector('#businessModal').hidden=false; document.querySelector('#businessName').focus(); }
     function saveBusinessProfile(){ const profile={name:document.querySelector('#businessName').value.trim(),representative:document.querySelector('#businessRepresentative').value.trim(),email:document.querySelector('#businessEmail').value.trim(),phone:document.querySelector('#businessPhone').value.trim(),address:document.getElementById('companyAddress')?.value.trim()||'',service:document.querySelector('#businessService').value.trim()}; localStorage.setItem(businessProfileStorageKey,JSON.stringify(profile)); applyBusinessProfile(profile); if(profile.name) guardarNombreEmpresaEnServidor(profile.name); document.querySelector('#businessModal').hidden=true; }
+    document.getElementById('companyLogo')?.addEventListener('change',(event)=>{
+      const file=event.target.files&&event.target.files[0];
+      if(!file||file.size>350000){ event.target.value=''; return; }
+      const reader=new FileReader();
+      reader.onload=()=>{
+        const data=String(reader.result||'');
+        const hidden=document.getElementById('companyLogoData');
+        const prev=document.getElementById('companyLogoPreview');
+        if(hidden) hidden.value=data;
+        if(prev){ prev.src=data; prev.hidden=false; }
+      };
+      reader.readAsDataURL(file);
+    });
     function syncClientData(){ const clientData={ name:document.querySelector('#clientName').value, email:document.querySelector('#clientEmail').value, phone:document.querySelector('#clientPhone').value, street:document.querySelector('#clientStreet').value, city:document.querySelector('#clientCity').value, state:document.querySelector('#clientState').value, zip:document.querySelector('#clientZip').value }; localStorage.setItem(clientStorageKey,JSON.stringify(clientData)); const contact=[clientData.name,clientData.email,clientData.phone].map(value=>value.trim()).filter(Boolean).join(' | '); const address=[clientData.street.trim(),clientData.city.trim(),[clientData.state,clientData.zip.trim()].filter(Boolean).join(' ')].filter(Boolean); document.querySelector('#clientPrintContact').textContent=contact; document.querySelector('#clientPrintLine').textContent=address.join(', '); }
     function updatePaymentMethods(){ const selected={}; document.querySelectorAll('.payment-method-toggle').forEach(toggle=>{ selected[toggle.dataset.paymentMethod]=toggle.checked; const card=document.querySelector(`[data-payment-card="${toggle.dataset.paymentMethod}"]`); if(card) card.style.display=toggle.checked?'':'none'; }); localStorage.setItem(paymentMethodsStorageKey,JSON.stringify(selected)); }
     function getClientData(){ return { name:document.querySelector('#clientName').value.trim(), email:document.querySelector('#clientEmail').value.trim(), phone:document.querySelector('#clientPhone').value.trim(), street:document.querySelector('#clientStreet').value.trim(), city:document.querySelector('#clientCity').value.trim(), state:document.querySelector('#clientState').value, zip:document.querySelector('#clientZip').value.trim() }; }
@@ -7126,8 +7144,13 @@
           email:document.querySelector('#email')?.value||'',
           phone:document.getElementById('companyPhone')?.value||'',
           address:document.getElementById('companyAddress')?.value||'',
-          service:document.querySelector('#service')?.value||''
+          service:document.querySelector('#service')?.value||'',
+          logo:document.getElementById('companyLogoData')?.value||''
         },
+        claimNumber:document.getElementById('claimNumber')?.value||'',
+        policyNumber:document.getElementById('policyNumber')?.value||'',
+        typeOfLoss:document.getElementById('typeOfLoss')?.value||'',
+        priceList:document.getElementById('priceList')?.value||'',
         sketch_data:(typeof window.qbFloorplanActual==='function')?window.qbFloorplanActual():{rooms:[]},
         nombre_empresa:(typeof companyNameParaDocumento==='function'?companyNameParaDocumento():'')||String(document.querySelector('#company')?.value||'').trim(),
         companyName:(typeof companyNameParaDocumento==='function'?companyNameParaDocumento():'')||String(document.querySelector('#company')?.value||'').trim(),
@@ -7215,6 +7238,10 @@
       setVal('status', data.status);
       setVal('terms', data.terms);
       setVal('projectNotes', data.projectNotes);
+      setVal('claimNumber', data.claimNumber);
+      setVal('policyNumber', data.policyNumber);
+      setVal('typeOfLoss', data.typeOfLoss);
+      setVal('priceList', data.priceList);
       setVal('select-categoria-trabajo', servicioComercialIngles(data.categoria));
       setVal('zip-code', data.zip);
       setVal('tipoProyecto', data.tipoProyecto);
@@ -7234,6 +7261,12 @@
         setVal('companyPhone', data.company.phone);
         setVal('companyAddress', data.company.address);
         setVal('service', servicioComercialIngles(data.company.service));
+        setVal('companyLogoData', data.company.logo||'');
+        const logoPrev=document.getElementById('companyLogoPreview');
+        if(logoPrev){
+          if(data.company.logo){ logoPrev.src=data.company.logo; logoPrev.hidden=false; }
+          else { logoPrev.removeAttribute('src'); logoPrev.hidden=true; }
+        }
         if(typeof syncCompanyName==='function')syncCompanyName();
       }
       if(data.payment){
@@ -9203,6 +9236,27 @@
       clone.querySelectorAll('[hidden]').forEach(el=>el.remove());
       return clone;
     }
+    function encabezadoXactimateHtml(){
+      const val=id=>String(document.getElementById(id)?.value||'').trim();
+      const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+      const logo=val('companyLogoData');
+      const logoHtml=logo.indexOf('data:image/')===0?`<img src="${logo}" alt="" style="max-height:42px;display:block;margin-bottom:6px">`:'';
+      const address=[val('clientStreet'),[val('clientCity'),val('clientState'),val('clientZip')].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+      const box='border:1px solid #ccc;padding:8px;vertical-align:top;width:50%';
+      const label='font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:#667';
+      return `<section style="font-family:Arial,sans-serif;margin:0 0 12px">
+        <div style="display:flex;justify-content:space-between;gap:12px"><div><div style="${label}">Insured / Property</div><strong>${esc(val('clientName'))}</strong><div>${esc(address)}</div><div>${esc(val('clientPhone'))}</div><div>${esc(val('clientEmail'))}</div></div><div><div style="${label}">${esc(document.getElementById('documentTitle')?.textContent||'Estimate')}</div><div>${esc(val('quote'))}</div></div></div>
+        <table style="width:100%;border-collapse:collapse;margin-top:8px"><tr>
+          <td style="${box}"><div style="${label}">Reference</div><strong>${esc(val('company'))}</strong><div>${esc(val('representative'))}</div><div>${esc(val('companyAddress'))}</div><div>${esc(val('companyPhone'))}</div><div>${esc(val('email'))}</div></td>
+          <td style="${box}"><div style="${label}">Contractor</div>${logoHtml}<strong>${esc(val('company'))}</strong><div>${esc(val('representative'))}</div><div>${esc(val('companyAddress'))}</div><div>${esc(val('companyPhone'))}</div><div>${esc(val('email'))}</div></td>
+        </tr><tr>
+          <td style="${box}"><div style="${label}">Claim Number</div>${esc(val('claimNumber'))||'—'}</td>
+          <td style="${box}"><div style="${label}">Policy Number</div>${esc(val('policyNumber'))||'—'}</td>
+        </tr><tr>
+          <td style="${box}"><div style="${label}">Type of Loss</div>${esc(val('typeOfLoss'))||'—'}</td>
+          <td style="${box}"><div style="${label}">Price List</div>${esc(val('priceList'))||'—'}</td>
+        </tr></table></section>`;
+    }
     function construirHtmlDocumentoImpresion(){
       const origen=document.querySelector('.document');
       if(!origen)throw new Error('Document not found');
@@ -9211,6 +9265,9 @@
       syncCompanyName();
       const marca=companyNameParaDocumento()||nombreEmpresaActiva()||COMPANY_BANNER_FALLBACK;
       const clone=materializarDocumentoImpresion(origen);
+      const brand=clone.querySelector('.brand');
+      if(brand) brand.insertAdjacentHTML('afterend', encabezadoXactimateHtml());
+      clone.querySelector('.tech-grid')?.remove();
       clone.querySelectorAll('#companyBanner,#documentSubtitle,[data-brand-name]').forEach(el=>{ el.textContent=marca; });
       const companyInputClone=clone.querySelector('#company');
       if(companyInputClone){
@@ -9234,8 +9291,7 @@
           color-adjust: exact !important;
         }
         html.print-document, html.print-document body { font-size:10pt !important; }
-        html.print-document .brand { background:#19385f !important; color:#fff !important; margin-bottom:10px !important; padding:12px 14px !important; page-break-inside:avoid !important; break-inside:avoid !important; }
-        html.print-document .brand p { color:#f0c344 !important; }
+        html.print-document .brand { display:none !important; }
         html.print-document .brand small, html.print-document .brand-folio label { color:#d8e2ec !important; }
         html.print-document .tech-grid { margin:8px 0 !important; gap:10px !important; page-break-inside:avoid !important; break-inside:avoid !important; }
         html.print-document .section-title, html.print-document #itemsHeading { margin:8px 0 3px !important; }

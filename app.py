@@ -7281,8 +7281,11 @@ def _linea_contrato_publico(raw):
             "cantidad_txt": f"{qty:g}",
             "unidad": str(raw.get("unidad") or raw.get("unit") or "").strip(),
             "precio_txt": _dinero_publico(price),
+            "precio_num": price,
+            "tax_pct": tax,
             "tax_txt": f"{tax:g}%" if tax else "—",
             "tax_amt": tax_amt,
+            "tax_amt_txt": _dinero_publico(tax_amt),
             "subtotal": _numero_publico(subtotal),
             "subtotal_txt": _dinero_publico(subtotal),
             "area": str(raw.get("area") or "").strip(),
@@ -7631,12 +7634,27 @@ def _vista_contrato_publico(datos):
         if not isinstance(room, dict):
             continue
         metrics = room.get("metrics") if isinstance(room.get("metrics"), dict) else {}
+        con_op = str(snapshot.get("contratista") or "general").strip().lower() != "sub"
+        filas = []
+        for fila in _filas_area_para_cuarto(datos, room.get("id") or "", room.get("name") or ""):
+            if not isinstance(fila, dict):
+                continue
+            ext = round(_numero_publico(fila.get("precio_num")) * _numero_publico(fila.get("cantidad")), 2)
+            tax_amt = _numero_publico(fila.get("tax_amt"))
+            op = round(ext * 0.20, 2) if con_op else 0.0
+            rcv = round(ext + tax_amt + op, 2)
+            fila = dict(fila)
+            fila["op_txt"] = _dinero_publico(op)
+            fila["rcv_txt"] = _dinero_publico(rcv)
+            fila["deprec_txt"] = _dinero_publico(0)
+            fila["acv_txt"] = _dinero_publico(rcv)
+            filas.append(fila)
         habitaciones.append({
             "id": room.get("id") or "",
             "name": room.get("name") or "",
             "svg": room.get("svg") or "",
             "metrics": metrics,
-            "filas": _filas_area_para_cuarto(datos, room.get("id") or "", room.get("name") or ""),
+            "filas": filas,
         })
     return {
         "tipo": tipo_clave,
@@ -7705,6 +7723,13 @@ def _vista_contrato_publico(datos):
         "plano_imagen": plano_imagen,
         "habitaciones_plano": habitaciones,
         "plano_completo_svg": svgs.get("full") or "",
+        "claim_number": str(snapshot.get("claimNumber") or snapshot.get("claim_number") or "").strip(),
+        "policy_number": str(snapshot.get("policyNumber") or snapshot.get("policy_number") or "").strip(),
+        "type_of_loss": str(snapshot.get("typeOfLoss") or snapshot.get("type_of_loss") or "").strip(),
+        "price_list": str(snapshot.get("priceList") or snapshot.get("price_list") or "").strip(),
+        "overhead_txt": _dinero_publico(round(subtotal * 0.10, 2) if str(snapshot.get("contratista") or "general").strip().lower() != "sub" else 0),
+        "profit_txt": _dinero_publico(round(subtotal * 0.10, 2) if str(snapshot.get("contratista") or "general").strip().lower() != "sub" else 0),
+        "grand_txt": _dinero_publico(total_num) if total_num or bloques else "",
     }
 
 
@@ -9708,14 +9733,13 @@ def vista_sketch_proyecto(doc_id):
     if not row:
         abort(404)
     vista = documento_desde_fila_historial(row)
-    plano = vista.get("plano") if isinstance(vista.get("plano"), dict) else {}
     return render_template(
-        "sketch.html",
+        "floorplan.html",
         doc_id=ident,
         folio=vista.get("folio") or "",
         tipo=vista.get("tipo") or "estimate",
         cliente=vista.get("clienteNombre") or vista.get("client") or "",
-        plano_json=plano.get("json") if isinstance(plano, dict) else None,
+        sketch=vista.get("sketch_data") or {"rooms": []},
         inmutable=_documento_inmutable(row),
         volver=_url_documento_panel(vista.get("tipo"), ident),
     )
@@ -9743,16 +9767,45 @@ def api_sketch_proyecto(doc_id):
         return jsonify({"error": "Document not found."}), 404
     if request.method == "GET":
         plano = _plano_desde_row(row)
+        vista = documento_desde_fila_historial(row)
         return jsonify({
             "ok": True,
             "id": ident,
             "json": plano.get("json"),
             "imagen": plano.get("imagen") or "",
             "medidas": plano.get("medidas") or _medidas_desde_plano_json(plano.get("json")),
+            "sketch_data": vista.get("sketch_data") or {"rooms": []},
         })
     if _documento_inmutable(row):
         return jsonify({"error": "This document is signed or paid and cannot be edited."}), 409
     body = request.get_json(silent=True) or {}
+    if isinstance(body.get("sketch_data"), dict):
+        sketch = _sketch_data_normalizado(body.get("sketch_data"))
+        sb = _supabase_client()
+        try:
+            _persistir_sketch_data(sb, contratista, ident, sketch)
+            snap = _json_campo(row.get("snapshot"), {}) or {}
+            if not isinstance(snap, dict):
+                snap = {}
+            snap = dict(snap)
+            snap["sketch_data"] = sketch
+            query = sb.table(TABLA_HISTORIAL).update({"snapshot": snap}).eq("id", ident)
+            cid = str((contratista or {}).get("id") or "").strip()
+            uid = str((contratista or {}).get("user_id") or "").strip()
+            if cid:
+                query = query.eq("contratista_id", cid)
+            if _es_uuid(uid):
+                query = query.or_(f"user_id.eq.{uid},user_id.is.null")
+            query.execute()
+        except Exception as err:
+            print(f"--> sketch_data save: {err}")
+            return jsonify({"error": "Could not save the floor plan."}), 503
+        return jsonify({
+            "ok": True,
+            "id": ident,
+            "sketch_data": sketch,
+            "volver": _url_documento_panel(row.get("tipo"), ident),
+        })
     plano_json = _json_plano_valido(body.get("json") if "json" in body else body.get("plano_json"))
     if plano_json is None and (body.get("json") not in (None, "", {})):
         return jsonify({"error": "The floor plan JSON is too large or invalid."}), 400
