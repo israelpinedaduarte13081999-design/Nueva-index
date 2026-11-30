@@ -1,0 +1,6 @@
+{
+  "name": "floorplan-engine",
+  "private": true,
+  "type": "module",
+  "description": "Vector 2D floor-plan engine: Xactimate-style takeoff and print-ready SVG."
+}

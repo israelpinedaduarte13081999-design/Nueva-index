@@ -9536,6 +9536,11 @@ def vista_sketch_proyecto(doc_id):
     )
 
 
+@app.route("/floorplan-engine/<path:filename>")
+def floorplan_engine_archivo(filename):
+    return send_from_directory(os.path.join(app.root_path, "floorplan-engine"), filename)
+
+
 @app.route("/api/proyecto/<doc_id>/sketch", methods=["GET", "POST"])
 def api_sketch_proyecto(doc_id):
     ident = str(doc_id or "").strip()

@@ -1,0 +1,143 @@
+{
+  "id": "110-sagebrush",
+  "name": "110 Sagebrush Rd",
+  "address": "110 Sagebrush Rd, Stockbridge, GA 30281",
+  "sketch_title": "SKETCH1",
+  "level": "Main Level",
+  "height_ft": 8,
+  "wall_thickness_ft": 0.333333,
+  "fixtures": [
+    { "name": "CABINET 1", "x": 37.45, "y": 5.55, "width_ft": 1.7, "length_ft": 2.2 },
+    { "name": "CABINET 2", "x": 46.45, "y": 1.85, "width_ft": 1.6, "length_ft": 2.0 }
+  ],
+  "rooms": [
+    {
+      "id": "sitting-room",
+      "name": "SITTING ROOM",
+      "included": true,
+      "x": 24.5,
+      "y": 0,
+      "width_ft": 12.5833333333,
+      "length_ft": 8.4166666667,
+      "height_ft": 8,
+      "openings": [
+        { "kind": "door", "wall": "north", "offset_ft": 4.2, "width_ft": 3, "height_ft": 6.6666666667, "swing": "out", "hinge": "start", "opens_into": "EXTERIOR" },
+        { "kind": "door", "wall": "east", "offset_ft": 5.6, "width_ft": 1.8333333333, "height_ft": 6.6666666667, "swing": "in", "hinge": "start", "opens_into": "BATHROOM" },
+        { "kind": "door", "wall": "south", "offset_ft": 2, "width_ft": 2.5, "height_ft": 6.6666666667, "swing": "in", "hinge": "end", "opens_into": "HALLWAY" }
+      ],
+      "line_items": [
+        { "description": "Floor prep (scrape rubber back residue)", "qty_source": "sf_floor", "unit": "SF", "unit_price": 0.75 }
+      ]
+    },
+    {
+      "id": "bathroom",
+      "name": "BATHROOM",
+      "included": true,
+      "x": 37.0833333333,
+      "y": 0,
+      "width_ft": 5.8333333333,
+      "length_ft": 8.4166666667,
+      "height_ft": 8,
+      "openings": [
+        { "kind": "door", "wall": "west", "offset_ft": 5.6, "width_ft": 1.8333333333, "height_ft": 6.6666666667, "swing": "in", "hinge": "end", "opens_into": "SITTING ROOM" }
+      ],
+      "line_items": [
+        { "description": "Mortar bed for tile floors", "qty_source": "sf_floor", "unit": "SF", "unit_price": 6.16 },
+        { "description": "R&R P-trap assembly - acid waste piping (PVDF)", "qty": 1, "unit": "EA", "unit_price": 439.47 },
+        { "description": "Floor drain - tub/shower - metal/plastic", "qty": 1, "unit": "EA", "unit_price": 53.55 },
+        { "description": "Mirror - 1/4\" plate glass", "qty": 12, "unit": "SF", "unit_price": 21.88 },
+        { "description": "Detach & reset light bar - 3 lights", "qty": 1, "unit": "EA", "unit_price": 82.18 }
+      ]
+    },
+    {
+      "id": "hallway",
+      "name": "HALLWAY",
+      "included": true,
+      "height_ft": 8,
+      "polygon": [
+        { "x": 8, "y": 8.4166666667 },
+        { "x": 37.0833333333, "y": 8.4166666667 },
+        { "x": 37.0833333333, "y": 12.1666666667 },
+        { "x": 12.1600561, "y": 12.1666666667 },
+        { "x": 12.1600561, "y": 20.6827777767 },
+        { "x": 8, "y": 20.6827777767 }
+      ],
+      "openings": [
+        { "kind": "door", "edge": 0, "offset_ft": 1.2, "width_ft": 2.5, "height_ft": 6.6666666667, "swing": "out", "hinge": "start", "opens_into": "EXTERIOR" },
+        { "kind": "door", "edge": 0, "offset_ft": 6.2, "width_ft": 2.5, "height_ft": 6.6666666667, "swing": "out", "hinge": "end", "opens_into": "EXTERIOR" },
+        { "kind": "door", "edge": 0, "offset_ft": 18.5, "width_ft": 2.5, "height_ft": 6.6666666667, "swing": "in", "hinge": "start", "opens_into": "SITTING ROOM" },
+        { "kind": "missing_wall", "edge": 1, "offset_ft": 0.1666666, "width_ft": 3.4166666667, "height_ft": 6.6666666667, "opens_into": "BASEMENT ENTRY" },
+        { "kind": "door", "edge": 2, "offset_ft": 9.083333, "width_ft": 2.5, "height_ft": 6.6666666667, "swing": "in", "hinge": "start", "opens_into": "BEDROOM" },
+        { "kind": "door", "edge": 5, "offset_ft": 2.2, "width_ft": 2.5, "height_ft": 6.6666666667, "swing": "out", "hinge": "end", "opens_into": "EXTERIOR" }
+      ],
+      "line_items": [
+        { "description": "Floor prep (scrape rubber back residue)", "qty_source": "sf_floor", "unit": "SF", "unit_price": 0.75 },
+        { "description": "Texture drywall - light hand texture", "qty_source": "sf_walls", "unit": "SF", "unit_price": 1.29 }
+      ]
+    },
+    {
+      "id": "bedroom",
+      "name": "BEDROOM",
+      "included": true,
+      "x": 24.5,
+      "y": 12.1666666667,
+      "width_ft": 13,
+      "length_ft": 12,
+      "height_ft": 8,
+      "openings": [
+        { "kind": "door", "wall": "north", "offset_ft": 1, "width_ft": 2.5, "height_ft": 6.6666666667, "swing": "in", "hinge": "end", "opens_into": "HALLWAY" },
+        { "kind": "door", "wall": "east", "offset_ft": 1.2, "width_ft": 2.5, "height_ft": 6.6666666667, "swing": "in", "hinge": "start", "opens_into": "CLOSET" },
+        { "kind": "window", "wall": "south", "offset_ft": 4, "width_ft": 2.8333333333, "height_ft": 3, "opens_into": "EXTERIOR" }
+      ],
+      "line_items": [
+        { "description": "Floor prep (scrape rubber back residue)", "qty_source": "sf_floor", "unit": "SF", "unit_price": 0.75 }
+      ]
+    },
+    {
+      "id": "bathroom-2",
+      "name": "BATHROOM 2",
+      "included": true,
+      "x": 46,
+      "y": 1.5,
+      "width_ft": 8,
+      "length_ft": 5,
+      "height_ft": 8,
+      "openings": [
+        { "kind": "door", "wall": "south", "offset_ft": 2.4, "width_ft": 3, "height_ft": 6.6666666667, "swing": "out", "hinge": "start", "opens_into": "EXTERIOR" }
+      ],
+      "line_items": [
+        { "description": "P-trap assembly - acid waste piping (PVDF)", "qty": 1, "unit": "EA", "unit_price": 429.18 },
+        { "description": "Detach & reset mirror - 1/4\" plate glass", "qty": 1, "unit": "SF", "unit_price": 7.24 },
+        { "description": "Baseboard - 3 1/4\"", "qty_source": "lf_floor_perimeter", "unit": "LF", "unit_price": 5.26 },
+        { "description": "Paint door or window opening - 2 coats (per side)", "qty": 1, "unit": "EA", "unit_price": 49.97 },
+        { "description": "Detach & reset light bar - 3 lights", "qty": 1, "unit": "EA", "unit_price": 82.18 }
+      ]
+    },
+    {
+      "id": "basement-entry",
+      "name": "BASEMENT ENTRY",
+      "included": false,
+      "x": 37.0833333333,
+      "y": 8.4166666667,
+      "width_ft": 4.5,
+      "length_ft": 3.75,
+      "height_ft": 8,
+      "openings": [
+        { "kind": "missing_wall", "wall": "west", "offset_ft": 0.16, "width_ft": 3.4166666667, "height_ft": 6.6666666667, "opens_into": "HALLWAY" }
+      ]
+    },
+    {
+      "id": "closet",
+      "name": "CLOSET",
+      "included": false,
+      "x": 37.5,
+      "y": 12.1666666667,
+      "width_ft": 2.5833333333,
+      "length_ft": 4.4166666667,
+      "height_ft": 8,
+      "openings": [
+        { "kind": "door", "wall": "west", "offset_ft": 0.8, "width_ft": 2.5, "height_ft": 6.6666666667, "swing": "in", "hinge": "start", "opens_into": "BEDROOM" }
+      ]
+    }
+  ]
+}

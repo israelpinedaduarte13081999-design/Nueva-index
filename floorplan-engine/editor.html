@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Floor plan editor</title>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #1c2430; background: #eef1f4; }
+    header { display: flex; justify-content: space-between; gap: 16px; align-items: center; padding: 14px 18px; background: #16324f; color: #fff; }
+    header h1 { margin: 0; font-size: 18px; font-weight: 650; }
+    header p { margin: 2px 0 0; font-size: 12px; opacity: 0.8; }
+    header button, .tools button { border: 0; border-radius: 6px; padding: 8px 12px; font: inherit; cursor: pointer; background: #fff; color: #16324f; }
+    .layout { display: grid; grid-template-columns: 360px 1fr; min-height: calc(100vh - 64px); }
+    aside { background: #fff; border-right: 1px solid #d5dbe3; overflow: auto; padding: 14px; }
+    main { padding: 16px; display: grid; gap: 16px; align-content: start; }
+    .card { background: #fff; border: 1px solid #d5dbe3; border-radius: 10px; padding: 12px; }
+    .card h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; }
+    label { display: grid; gap: 4px; font-size: 12px; color: #445; margin-bottom: 8px; }
+    input, select { font: inherit; padding: 6px 8px; border: 1px solid #c5ced8; border-radius: 6px; width: 100%; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .room-tab { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; margin-bottom: 6px; border: 1px solid #d5dbe3; background: #fff; border-radius: 8px; padding: 8px; cursor: pointer; }
+    .room-tab.active { border-color: #16324f; background: #f3f7fb; }
+    .metrics { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .metrics td { padding: 3px 8px 3px 0; }
+    #crop svg, #plan svg { width: auto; max-width: 100%; max-height: 460px; height: auto; }
+    .tools { display: flex; gap: 8px; margin: 8px 0 12px; }
+    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1 id="title">Floor plan</h1>
+      <p id="address"></p>
+    </div>
+    <button id="print" type="button">Export PDF</button>
+  </header>
+  <div class="layout">
+    <aside>
+      <div class="tools">
+        <button id="add-room" type="button">Add room</button>
+        <button id="add-door" type="button">Add door</button>
+      </div>
+      <div id="room-list"></div>
+      <form id="form"></form>
+    </aside>
+    <main>
+      <section class="card">
+        <h2>Room crop</h2>
+        <div id="crop"></div>
+        <table class="metrics" id="metrics"></table>
+      </section>
+      <section class="card">
+        <h2>SKETCH1 - Main Level</h2>
+        <div id="plan"></div>
+      </section>
+    </main>
+  </div>
+  <script type="module">
+    import { projectWithTakeoff, renderEstimateHTML, renderFullPlanSVG, renderRoomCropSVG } from "./index.js";
+
+    const response = await fetch("./examples/110-sagebrush.json");
+    let project = await response.json();
+    let selected = project.rooms[0].id;
+
+    const list = document.querySelector("#room-list");
+    const form = document.querySelector("#form");
+    document.querySelector("#title").textContent = project.name;
+    document.querySelector("#address").textContent = project.address;
+
+    function room() {
+      return project.rooms.find((item) => item.id === selected);
+    }
+
+    function paint() {
+      const ready = projectWithTakeoff(project);
+      const current = ready.rooms.find((item) => item.id === selected) || ready.rooms[0];
+      selected = current.id;
+      document.querySelector("#crop").innerHTML = renderRoomCropSVG(project, current.id);
+      document.querySelector("#plan").innerHTML = renderFullPlanSVG(project);
+      const m = current.metrics;
+      document.querySelector("#metrics").innerHTML =
+        `<tr><td>${m.sf_floor.toFixed(2)} SF Floor</td><td>${m.sy_flooring.toFixed(2)} SY Flooring</td></tr>` +
+        `<tr><td>${m.lf_floor_perimeter.toFixed(2)} LF Floor Perimeter</td><td>${m.lf_ceil_perimeter.toFixed(2)} LF Ceil. Perimeter</td></tr>` +
+        `<tr><td>${m.sf_walls.toFixed(2)} SF Walls</td><td>${m.sf_ceiling.toFixed(2)} SF Ceiling</td></tr>`;
+      list.innerHTML = ready.rooms.map((item) =>
+        `<button type="button" class="room-tab${item.id === selected ? " active" : ""}" data-id="${item.id}">` +
+        `<span>${item.name}</span><span>${item.included ? item.metrics.sf_floor.toFixed(2) + " SF" : "Plan only"}</span></button>`
+      ).join("");
+    }
+
+    function draw() {
+      paint();
+      const source = room();
+      const rect = !source.polygon;
+      form.innerHTML =
+        `<label>Name<input name="name" value="${source.name}"></label>` +
+        `<label>Included in estimate<select name="included"><option value="true"${source.included !== false ? " selected" : ""}>Yes</option><option value="false"${source.included === false ? " selected" : ""}>No, plan only</option></select></label>` +
+        (rect
+          ? `<div class="grid">` +
+            `<label>X (ft)<input name="x" type="number" step="0.01" value="${source.x}"></label>` +
+            `<label>Y (ft)<input name="y" type="number" step="0.01" value="${source.y}"></label>` +
+            `<label>Width (ft)<input name="width_ft" type="number" step="0.01" value="${source.width_ft}"></label>` +
+            `<label>Length (ft)<input name="length_ft" type="number" step="0.01" value="${source.length_ft}"></label>` +
+            `</div>`
+          : `<p>This room uses a custom polygon so the hallway SF and LF stay exact.</p>`) +
+        `<label>Ceiling height (ft)<input name="height_ft" type="number" step="0.01" value="${source.height_ft || 8}"></label>` +
+        `<h2 style="font-size:13px">Openings</h2>` +
+        (source.openings || []).map((op, index) =>
+          `<div class="grid" data-opening="${index}">` +
+          `<label>Type<select name="kind">${["door", "window", "missing_wall"].map((kind) => `<option${op.kind === kind ? " selected" : ""}>${kind}</option>`).join("")}</select></label>` +
+          `<label>Wall<select name="wall">${["north", "east", "south", "west"].map((wall, i) => `<option value="${wall}"${(op.wall || ["north", "east", "south", "west"][op.edge]) === wall ? " selected" : ""}>${wall}</option>`).join("")}</select></label>` +
+          `<label>Offset (ft)<input name="offset_ft" type="number" step="0.01" value="${op.offset_ft}"></label>` +
+          `<label>Width (ft)<input name="width_ft" type="number" step="0.01" value="${op.width_ft}"></label>` +
+          `</div>`
+        ).join("");
+    }
+
+    list.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-id]");
+      if (!button) return;
+      selected = button.dataset.id;
+      draw();
+    });
+
+    form.addEventListener("input", () => {
+      const source = room();
+      const data = new FormData(form);
+      source.name = String(data.get("name") || source.name).toUpperCase();
+      source.included = data.get("included") !== "false";
+      source.height_ft = Number(data.get("height_ft")) || 8;
+      if (!source.polygon) {
+        source.x = Number(data.get("x")) || 0;
+        source.y = Number(data.get("y")) || 0;
+        source.width_ft = Number(data.get("width_ft")) || 1;
+        source.length_ft = Number(data.get("length_ft")) || 1;
+      }
+      form.querySelectorAll("[data-opening]").forEach((row) => {
+        const index = Number(row.dataset.opening);
+        const op = source.openings[index];
+        op.kind = row.querySelector("[name=kind]").value;
+        if (!source.polygon) {
+          op.wall = row.querySelector("[name=wall]").value;
+          delete op.edge;
+        }
+        op.offset_ft = Number(row.querySelector("[name=offset_ft]").value) || 0;
+        op.width_ft = Number(row.querySelector("[name=width_ft]").value) || 2;
+      });
+      paint();
+    });
+
+    document.querySelector("#add-room").addEventListener("click", () => {
+      const id = `room-${Date.now()}`;
+      project.rooms.push({
+        id,
+        name: "NEW ROOM",
+        included: true,
+        x: 0,
+        y: 26,
+        width_ft: 10,
+        length_ft: 10,
+        height_ft: 8,
+        openings: [],
+        line_items: [
+          { description: "Flooring", qty_source: "sf_floor", unit: "SF", unit_price: 0 },
+          { description: "Quarter round", qty_source: "lf_floor_perimeter", unit: "LF", unit_price: 0 }
+        ]
+      });
+      selected = id;
+      draw();
+    });
+
+    document.querySelector("#add-door").addEventListener("click", () => {
+      const source = room();
+      source.openings = source.openings || [];
+      source.openings.push({ kind: "door", wall: "south", offset_ft: 1, width_ft: 2.5, height_ft: 6.6666666667, swing: "in", hinge: "start", opens_into: "EXTERIOR" });
+      draw();
+    });
+
+    document.querySelector("#print").addEventListener("click", () => {
+      const html = renderEstimateHTML(project);
+      const frame = document.createElement("iframe");
+      frame.style.position = "fixed";
+      frame.style.right = "0";
+      frame.style.bottom = "0";
+      frame.style.width = "0";
+      frame.style.height = "0";
+      frame.style.border = "0";
+      document.body.appendChild(frame);
+      frame.contentDocument.open();
+      frame.contentDocument.write(html);
+      frame.contentDocument.close();
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    });
+
+    draw();
+  </script>
+</body>
+</html>
