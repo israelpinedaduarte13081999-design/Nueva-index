@@ -32,6 +32,7 @@ export function normalizeRoom(room, index, defaultHeight) {
     name: englishLabel(room.name || `Room ${index + 1}`),
     included: room.included !== false,
     height_ft: height,
+    flooring_angle: Number(room.flooring_angle) || 0,
     x: Number(room.x) || points[0]?.x || 0,
     y: Number(room.y) || points[0]?.y || 0,
     width_ft: Number(room.width_ft) || 0,
@@ -62,9 +63,11 @@ function normalizeOpening(op, edges, index) {
   if (!Number.isFinite(offset)) offset = Math.max(0, ((edge?.length || 0) - width) / 2);
   offset = Math.min(Math.max(0, offset), maxOffset);
   const kind = op.kind === "window" || op.kind === "missing_wall" ? op.kind : "door";
+  const styles = ["standard", "bifold", "sliding", "pocket", "french"];
   return {
     id: op.id || `opening-${index + 1}`,
     kind,
+    style: styles.includes(op.style) ? op.style : "standard",
     edge: edgeIndex,
     offset_ft: offset,
     width_ft: Math.min(width, edge?.length || width),
@@ -82,8 +85,9 @@ function resolveEdge(op, count) {
   return 0;
 }
 
-function normalizeFixture(item) {
+function normalizeFixture(item, index) {
   return {
+    id: item.id || `fixture-${index + 1}`,
     name: englishLabel(item.name || "CABINET"),
     x: Number(item.x) || 0,
     y: Number(item.y) || 0,

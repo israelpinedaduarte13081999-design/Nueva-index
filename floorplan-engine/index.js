@@ -1,9 +1,11 @@
-export { formatFtIn, polygonArea, polygonPerimeter } from "./src/geometry.js";
+export { formatFtIn, polygonArea, polygonPerimeter, edgesOf, pointOnEdge, bboxOf, rectanglePoints } from "./src/geometry.js";
 export { takeoffRoom, quantityFromSource, lineItemsForRoom } from "./src/takeoff.js";
 export { normalizeProject, englishLabel } from "./src/model.js";
 export {
+  PLAN_PX,
   renderRoomCropSVG,
   renderFullPlanSVG,
+  renderPlanInner,
   renderEstimateHTML,
   projectWithTakeoff,
 } from "./src/render.js";

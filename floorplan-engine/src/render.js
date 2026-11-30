@@ -2,7 +2,8 @@ import { bboxOf, centroid, edgesOf, formatFtIn, pointOnEdge } from "./geometry.j
 import { lineItemsForRoom, takeoffRoom } from "./takeoff.js";
 import { normalizeProject } from "./model.js";
 
-const PX = 22;
+export const PLAN_PX = 22;
+const PX = PLAN_PX;
 
 function esc(value) {
   return String(value ?? "")
@@ -93,16 +94,30 @@ function drawRoom(project, room, opts) {
   const parts = [];
   const poly = room.points.map((p) => `${n(p.x * PX)},${n(p.y * PX)}`).join(" ");
   const fill = opts.muted ? "#f3f4f6" : "#ffffff";
-  parts.push(`<polygon points="${poly}" fill="${fill}" stroke="none"/>`);
+  parts.push(`<polygon data-room="${esc(room.id)}" points="${poly}" fill="${fill}" stroke="none"/>`);
   edges.forEach((edge) => {
-    parts.push(drawEdge(edge, thick, openingsOn(room, edge.index)));
+    parts.push(drawEdge(room, edge, thick, openingsOn(room, edge.index)));
   });
   if (opts.label) {
     const c = centroid(room.points);
     const lines = wrapLabel(room.name, 16);
     lines.forEach((label, i) => {
-      parts.push(text(c.x * PX, c.y * PX + (i - (lines.length - 1) / 2) * 14, label, 12, "middle", 700));
+      const y = c.y * PX + (i - (lines.length - 1) / 2) * 14;
+      parts.push(text(c.x * PX, y, label, 12, "middle", 700));
+      const w = Math.max(28, label.length * 6.4);
+      parts.push(
+        `<line x1="${n(c.x * PX - w / 2)}" y1="${n(y + 8)}" x2="${n(c.x * PX + w / 2)}" y2="${n(y + 8)}" stroke="#1a1a1a" stroke-width="0.8"/>`
+      );
     });
+  }
+  if (room.flooring_angle) {
+    const c = centroid(room.points);
+    const ang = Number(room.flooring_angle) || 0;
+    parts.push(
+      `<g transform="translate(${n(c.x * PX)} ${n(c.y * PX + 18)}) rotate(${n(ang)})" stroke="#6f8f78" fill="none" stroke-width="1">` +
+        `<line x1="-16" y1="0" x2="16" y2="0"/><polyline points="10,-4 16,0 10,4"/>` +
+      `</g>`
+    );
   }
   if (opts.dimensions) {
     edges.forEach((edge) => {
@@ -117,7 +132,7 @@ function openingsOn(room, edgeIndex) {
   return (room.openings || []).filter((op) => op.edge === edgeIndex);
 }
 
-function drawEdge(edge, thick, openings) {
+function drawEdge(room, edge, thick, openings) {
   const gaps = openings
     .map((op) => ({ start: op.offset_ft, end: op.offset_ft + op.width_ft, op }))
     .sort((a, b) => a.start - b.start);
@@ -125,7 +140,7 @@ function drawEdge(edge, thick, openings) {
   let cursor = 0;
   gaps.forEach((gap) => {
     if (gap.start > cursor + 0.02) parts.push(doubleSegment(edge, cursor, gap.start, thick));
-    parts.push(drawOpening(edge, gap.op, thick));
+    parts.push(drawOpening(room, edge, gap.op, thick));
     cursor = gap.end;
   });
   if (cursor < edge.length - 0.02) parts.push(doubleSegment(edge, cursor, edge.length, thick));
@@ -137,47 +152,74 @@ function doubleSegment(edge, fromFt, toFt, thick) {
   const innerB = toPx(pointOnEdge(edge, toFt));
   const outerA = shift(innerA, edge, thick);
   const outerB = shift(innerB, edge, thick);
-  return line(innerA, innerB, 1.35) + line(outerA, outerB, 1.35);
+  return line(innerA, innerB, 1.35, "#2c3a45") + line(outerA, outerB, 1.15, "#6f8f78");
 }
 
 function shift(p, edge, thick) {
   return { x: p.x + edge.nx * thick, y: p.y + edge.ny * thick };
 }
 
-function drawOpening(edge, op, thick) {
+function drawOpening(room, edge, op, thick) {
   const a = toPx(pointOnEdge(edge, op.offset_ft));
   const b = toPx(pointOnEdge(edge, op.offset_ft + op.width_ft));
   const parts = [];
   if (op.kind === "missing_wall") {
     parts.push(line(shift(a, edge, thick * 0.15), shift(b, edge, thick * 0.15), 0.8, "#9aa0a6"));
-    return parts.join("");
-  }
-  if (op.kind === "window") {
+  } else if (op.kind === "window") {
     const g1 = shift(a, edge, thick * 0.35);
     const g2 = shift(b, edge, thick * 0.35);
     const g3 = shift(a, edge, thick * 0.65);
     const g4 = shift(b, edge, thick * 0.65);
-    parts.push(line(g1, g2, 1.1));
-    parts.push(line(g3, g4, 1.1));
-    parts.push(line(a, shift(a, edge, thick), 1.1));
-    parts.push(line(b, shift(b, edge, thick), 1.1));
-    return parts.join("");
+    parts.push(line(g1, g2, 1.1, "#2c3a45"));
+    parts.push(line(g3, g4, 1.1, "#2c3a45"));
+    parts.push(line(a, shift(a, edge, thick), 1.1, "#2c3a45"));
+    parts.push(line(b, shift(b, edge, thick), 1.1, "#2c3a45"));
+  } else {
+    parts.push(drawDoor(edge, op, a, b));
   }
+  return `<g data-opening="${esc(op.id || "")}" data-room="${esc(room.id)}">${parts.join("")}</g>`;
+}
+
+function drawDoor(edge, op, a, b) {
+  const style = op.style || "standard";
+  if (style === "sliding") {
+    const s1 = shift(a, edge, -6);
+    const s2 = shift(b, edge, -6);
+    const t1 = shift(a, edge, -11);
+    const t2 = shift(b, edge, -11);
+    return line(s1, s2, 1.1, "#2c3a45") + line(t1, t2, 1.1, "#2c3a45");
+  }
+  if (style === "pocket") {
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const into = { x: mid.x - edge.ux * 14, y: mid.y - edge.uy * 14 };
+    return line(a, b, 1, "#9aa0a6") + line(mid, into, 1.1, "#2c3a45");
+  }
+  if (style === "bifold") {
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const fold = shift(mid, edge, -10);
+    return line(a, fold, 1.1, "#2c3a45") + line(fold, b, 1.1, "#2c3a45");
+  }
+  if (style === "french") {
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    return arcDoor(edge, op, a, mid) + arcDoor(edge, { ...op, hinge: "end" }, mid, b);
+  }
+  return arcDoor(edge, op, a, b);
+}
+
+function arcDoor(edge, op, a, b) {
   const hinge = op.hinge === "end" ? b : a;
   const jamb = op.hinge === "end" ? a : b;
   const dir = op.swing === "out" ? 1 : -1;
-  const radius = Math.hypot(jamb.x - hinge.x, jamb.y - hinge.y);
+  const radius = Math.hypot(jamb.x - hinge.x, jamb.y - hinge.y) || 1;
   const open = {
     x: hinge.x + edge.nx * dir * radius,
     y: hinge.y + edge.ny * dir * radius,
   };
   const sweep = sweepFlag(hinge, jamb, open);
-  parts.push(line(hinge, open, 1.15));
-  parts.push(
-    `<path d="M ${n(jamb.x)} ${n(jamb.y)} A ${n(radius)} ${n(radius)} 0 0 ${sweep} ${n(open.x)} ${n(open.y)}" ` +
-      `fill="none" stroke="#111" stroke-width="1"/>`
+  return (
+    line(hinge, open, 1.15, "#2c3a45") +
+    `<path d="M ${n(jamb.x)} ${n(jamb.y)} A ${n(radius)} ${n(radius)} 0 0 ${sweep} ${n(open.x)} ${n(open.y)}" fill="none" stroke="#2c3a45" stroke-width="1"/>`
   );
-  return parts.join("");
 }
 
 function sweepFlag(hinge, from, to) {
@@ -217,9 +259,30 @@ function drawFixture(fixture) {
   const w = fixture.width_ft * PX;
   const h = fixture.length_ft * PX;
   return (
-    `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="none" stroke="#1b7f3a" stroke-width="1.4"/>` +
-    text(x + w / 2, y + h / 2, fixture.name, 8, "middle", 600)
+    `<g data-fixture="${esc(fixture.id || "")}">` +
+    `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="#fff" stroke="#1b7f3a" stroke-width="1.4"/>` +
+    text(x + w / 2, y + h / 2, fixture.name, 8, "middle", 600) +
+    `</g>`
   );
+}
+
+export function renderPlanInner(projectInput) {
+  const project = normalizeProject(projectInput);
+  const parts = [];
+  project.rooms.forEach((room) => {
+    parts.push(drawRoom(project, room, { dimensions: true, label: true, muted: !room.included }));
+  });
+  project.fixtures.forEach((fixture) => parts.push(drawFixture(fixture)));
+  const all = [];
+  project.rooms.forEach((room) => room.points.forEach((p) => all.push(p)));
+  project.fixtures.forEach((fixture) => {
+    all.push({ x: fixture.x, y: fixture.y });
+    all.push({ x: fixture.x + fixture.width_ft, y: fixture.y + fixture.length_ft });
+  });
+  const view = all.length
+    ? pxBox(bboxOf(all, 3.2))
+    : { minX: -40, minY: -40, maxX: 900, maxY: 560, width: 940, height: 600 };
+  return { markup: parts.join(""), view, project };
 }
 
 function roomView(project, room, marginFt) {
