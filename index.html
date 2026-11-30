@@ -2200,9 +2200,10 @@
           <h3 id="contractorHeading" data-i18n="contractor">Contractor</h3>
           <form id="contractorInfoForm" action="#" method="post" autocomplete="organization">
           <div class="field-row"><label for="company" id="companyLabel" data-i18n="company">Company Name</label><input id="company" name="company" value="{{ nombre_empresa or '' }}" placeholder="Enter your company name" size="48" autocomplete="organization"></div>
-          <div class="field-row"><label for="representative" id="representativeLabel" data-i18n="representative">Representative</label><input id="representative" value="Israel Pineda"></div>
-          <div class="field-row"><label for="email" id="contactLabel" data-i18n="contact">Contact</label><input id="email" value="israelpinedaurte13081999@gmail.com"></div>
+          <div class="field-row"><label for="representative" id="representativeLabel" data-i18n="representative">Representative</label><input id="representative" value=""></div>
+          <div class="field-row"><label for="email" id="contactLabel" data-i18n="contact">Contact</label><input id="email" value=""></div>
           <div class="field-row"><label for="companyPhone" data-i18n="phone">Phone</label><input id="companyPhone"></div>
+          <div class="field-row"><label for="companyAddress">Address</label><input id="companyAddress" value=""></div>
           <div class="field-row"><label for="service" id="serviceLabel" data-i18n="service">Service</label><input id="service" value="Cabinet installation"></div>
           </form>
         </section>
@@ -2274,6 +2275,22 @@
         </section>
         <div id="plans-notes" class="plans-notes" hidden></div>
         <div id="plans-tables" hidden></div>
+      </section>
+      <section class="plans-panel no-print" id="floorplan-panel" aria-label="Floor plan">
+        <div class="plans-panel-head">
+          <div>
+            <h3>Floor plan</h3>
+            <p class="plans-panel-meta" id="floorplan-metrics">No rooms yet</p>
+          </div>
+          <div>
+            <button class="btn" type="button" id="floorplan-example">Cargar plano de ejemplo</button>
+            <button class="btn btn-primary" type="button" id="floorplan-add-room">Add room</button>
+          </div>
+        </div>
+        <div id="floorplan-rooms" class="plans-rooms"></div>
+        <form id="floorplan-form" class="plans-summary"></form>
+        <div id="floorplan-crop"></div>
+        <div id="floorplan-full"></div>
       </section>
       <div class="items-split" id="items-split">
         <div class="items-table-card">
@@ -6803,11 +6820,13 @@
       document.querySelector('#representative').value=profile.representative||'';
       document.querySelector('#email').value=profile.email||'';
       document.querySelector('#companyPhone').value=profile.phone||'';
+      const addrEl=document.querySelector('#companyAddress');
+      if(addrEl) addrEl.value=profile.address||'';
       document.querySelector('#service').value=servicioComercialIngles(profile.service||'');
       syncCompanyName();
     }
     function openBusinessProfile(){ const saved=JSON.parse(localStorage.getItem(businessProfileStorageKey)||'null')||{name:document.querySelector('#company').value,representative:document.querySelector('#representative').value,email:document.querySelector('#email').value,phone:document.querySelector('#companyPhone').value,service:document.querySelector('#service').value}; Object.entries({businessName:saved.name,businessRepresentative:saved.representative,businessEmail:saved.email,businessPhone:saved.phone,businessService:saved.service}).forEach(([id,value])=>document.querySelector('#'+id).value=value||''); document.querySelector('#businessModal').hidden=false; document.querySelector('#businessName').focus(); }
-    function saveBusinessProfile(){ const profile={name:document.querySelector('#businessName').value.trim(),representative:document.querySelector('#businessRepresentative').value.trim(),email:document.querySelector('#businessEmail').value.trim(),phone:document.querySelector('#businessPhone').value.trim(),service:document.querySelector('#businessService').value.trim()}; localStorage.setItem(businessProfileStorageKey,JSON.stringify(profile)); applyBusinessProfile(profile); if(profile.name) guardarNombreEmpresaEnServidor(profile.name); document.querySelector('#businessModal').hidden=true; }
+    function saveBusinessProfile(){ const profile={name:document.querySelector('#businessName').value.trim(),representative:document.querySelector('#businessRepresentative').value.trim(),email:document.querySelector('#businessEmail').value.trim(),phone:document.querySelector('#businessPhone').value.trim(),address:document.getElementById('companyAddress')?.value.trim()||'',service:document.querySelector('#businessService').value.trim()}; localStorage.setItem(businessProfileStorageKey,JSON.stringify(profile)); applyBusinessProfile(profile); if(profile.name) guardarNombreEmpresaEnServidor(profile.name); document.querySelector('#businessModal').hidden=true; }
     function syncClientData(){ const clientData={ name:document.querySelector('#clientName').value, email:document.querySelector('#clientEmail').value, phone:document.querySelector('#clientPhone').value, street:document.querySelector('#clientStreet').value, city:document.querySelector('#clientCity').value, state:document.querySelector('#clientState').value, zip:document.querySelector('#clientZip').value }; localStorage.setItem(clientStorageKey,JSON.stringify(clientData)); const contact=[clientData.name,clientData.email,clientData.phone].map(value=>value.trim()).filter(Boolean).join(' | '); const address=[clientData.street.trim(),clientData.city.trim(),[clientData.state,clientData.zip.trim()].filter(Boolean).join(' ')].filter(Boolean); document.querySelector('#clientPrintContact').textContent=contact; document.querySelector('#clientPrintLine').textContent=address.join(', '); }
     function updatePaymentMethods(){ const selected={}; document.querySelectorAll('.payment-method-toggle').forEach(toggle=>{ selected[toggle.dataset.paymentMethod]=toggle.checked; const card=document.querySelector(`[data-payment-card="${toggle.dataset.paymentMethod}"]`); if(card) card.style.display=toggle.checked?'':'none'; }); localStorage.setItem(paymentMethodsStorageKey,JSON.stringify(selected)); }
     function getClientData(){ return { name:document.querySelector('#clientName').value.trim(), email:document.querySelector('#clientEmail').value.trim(), phone:document.querySelector('#clientPhone').value.trim(), street:document.querySelector('#clientStreet').value.trim(), city:document.querySelector('#clientCity').value.trim(), state:document.querySelector('#clientState').value, zip:document.querySelector('#clientZip').value.trim() }; }
@@ -7106,8 +7125,10 @@
           representative:document.querySelector('#representative')?.value||'',
           email:document.querySelector('#email')?.value||'',
           phone:document.getElementById('companyPhone')?.value||'',
+          address:document.getElementById('companyAddress')?.value||'',
           service:document.querySelector('#service')?.value||''
         },
+        sketch_data:(typeof window.qbFloorplanActual==='function')?window.qbFloorplanActual():{rooms:[]},
         nombre_empresa:(typeof companyNameParaDocumento==='function'?companyNameParaDocumento():'')||String(document.querySelector('#company')?.value||'').trim(),
         companyName:(typeof companyNameParaDocumento==='function'?companyNameParaDocumento():'')||String(document.querySelector('#company')?.value||'').trim(),
         areas:areasData,
@@ -7211,6 +7232,7 @@
         setVal('representative', data.company.representative);
         setVal('email', data.company.email);
         setVal('companyPhone', data.company.phone);
+        setVal('companyAddress', data.company.address);
         setVal('service', servicioComercialIngles(data.company.service));
         if(typeof syncCompanyName==='function')syncCompanyName();
       }
@@ -7641,6 +7663,7 @@
         mode:tipo,
         docMode:tipo,
         firmas,
+        sketch_data:(snapshot&&snapshot.sketch_data)||((typeof window.qbFloorplanActual==='function')?window.qbFloorplanActual():{rooms:[]}),
         firmaCliente:firmas.cliente,
         firmaContratista:firmas.contratista,
         contratista_id:localStorage.getItem(contratistaIdKey)||undefined,
@@ -7853,6 +7876,7 @@
         client:cliente,
         areas,
         plano:base.plano||snap.plano||null,
+        sketch_data:base.sketch_data||snap.sketch_data||{rooms:[]},
         projectNotes:base.projectNotes||base.notas||snap.projectNotes||'',
         terms:base.terms||base.terminos||snap.terms||'',
         firmas:base.firmas||snap.firmas||{
@@ -7890,6 +7914,8 @@
       reinyectarDescripcionesEstimado(data);
       reinyectarPreciosEstimado(data);
       if(typeof asignarPlanoDocumento==='function')asignarPlanoDocumento(data.plano||(reg&&reg.plano)||null);
+      window.__qbSketchPendiente=data.sketch_data||(reg&&reg.sketch_data)||{rooms:[]};
+      if(typeof window.qbFloorplanCargar==='function') window.qbFloorplanCargar(window.__qbSketchPendiente);
       if(typeof sincronizarArbolPartidas==='function')sincronizarArbolPartidas();
       if(typeof cargarPlanoDocumento==='function')cargarPlanoDocumento(documentoHistorialId);
       // Live signature channel for this open contract (cleanup previous first).
@@ -9002,6 +9028,9 @@
       }
     }
     window.crearDocumento=crearDocumento;
+    window.qbAddArea=addArea;
+    window.qbAddRow=addRow;
+    window.qbUpdate=function(){ if(typeof update==='function') update(); };
     window.cambiarVista=cambiarVista;
     window.showAppView=showAppView;
     function createNewInvoice(){
@@ -9028,6 +9057,8 @@
       // Nuevo documento: Company Name vuelve al perfil del contratista autenticado.
       aplicarCompanyNameDesdePerfil(nombreEmpresaPerfil()||leerCompanyNameLocal()||'', {forceInput:true});
       syncCompanyName();
+      window.__qbSketchPendiente={rooms:[]};
+      if(typeof window.qbFloorplanReset==='function') window.qbFloorplanReset();
       document.querySelector('#paidStamp').hidden=true;
       limpiarPanelFirma('client');
       limpiarPanelFirma('contractor');
@@ -9264,6 +9295,8 @@
       html=html.replace(/Company Name \(Edit in settings\)/gi, marca);
       html=html.replace(/Escribe el nombre de tu empresa/gi, marca);
       html=html.replace(/Enter your company name/gi, marca);
+      const planoHtml=(typeof window.qbFloorplanHtmlPdf==='function')?window.qbFloorplanHtmlPdf():'';
+      if(planoHtml) html=html.replace('</body>', planoHtml+'</body>');
       return html;
     }
     async function captureInvoice(){ if(typeof html2canvas!=='function') throw new Error('html2canvas no está disponible'); const invoice=document.querySelector('.document'); invoice.classList.add('export-clean'); try { return await html2canvas(invoice,{backgroundColor:'#fff',scale:2,useCORS:true,logging:false}); } finally { invoice.classList.remove('export-clean'); } }
@@ -12434,6 +12467,7 @@
     </div>
   </div>
   {% include "base.html" %}
+  <script type="module" src="/floorplan-engine/embed.js"></script>
 </body>
 </html>
 

@@ -6,6 +6,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import secrets
 import ssl
 import uuid
@@ -3749,6 +3750,55 @@ def _plano_desde_row(row):
     return plano if isinstance(plano, dict) else {}
 
 
+_SKETCH_VACIO = {
+    "rooms": [],
+    "fixtures": [],
+    "level": "Main Level",
+    "sketch_title": "SKETCH1",
+    "height_ft": 8,
+    "wall_thickness_ft": 0.333333,
+}
+
+
+def _sketch_data_normalizado(valor):
+    """Null or a legacy row without the column becomes an empty plan, never an error."""
+    data = _json_campo(valor, None)
+    if not isinstance(data, dict):
+        data = {}
+    rooms = data.get("rooms") if isinstance(data.get("rooms"), list) else []
+    fixtures = data.get("fixtures") if isinstance(data.get("fixtures"), list) else []
+    out = dict(_SKETCH_VACIO)
+    out.update({k: v for k, v in data.items() if k not in ("rooms", "fixtures")})
+    out["rooms"] = rooms
+    out["fixtures"] = fixtures
+    return out
+
+
+def _sketch_desde_row(row):
+    if not isinstance(row, dict):
+        return _sketch_data_normalizado(None)
+    if "sketch_data" in row and row.get("sketch_data") is not None:
+        return _sketch_data_normalizado(row.get("sketch_data"))
+    snapshot = _json_campo(row.get("snapshot"), {}) or {}
+    if isinstance(snapshot, dict) and snapshot.get("sketch_data") is not None:
+        return _sketch_data_normalizado(snapshot.get("sketch_data"))
+    return _sketch_data_normalizado(None)
+
+
+def _historial_visible_para(row, contratista):
+    if not isinstance(row, dict) or not row.get("id"):
+        return None
+    cid = str((contratista or {}).get("id") or "").strip()
+    row_cid = str(row.get("contratista_id") or "").strip()
+    if cid and row_cid and row_cid != cid:
+        return None
+    uid = str((contratista or {}).get("user_id") or "").strip()
+    row_uid = str(row.get("user_id") or "").strip()
+    if _es_uuid(uid) and row_uid and row_uid != uid:
+        return None
+    return row
+
+
 def documento_desde_fila_historial(row):
     if not isinstance(row, dict):
         return {}
@@ -3827,7 +3877,9 @@ def documento_desde_fila_historial(row):
         "terminos": terminos or "",
         "payload": payload,
         "plano": _plano_desde_row(row),
+        "sketch_data": _sketch_desde_row(row),
         "contratista_id": row.get("contratista_id"),
+        "user_id": row.get("user_id") or "",
         "created_at": row.get("created_at"),
         "updated_at": row.get("updated_at"),
     }
@@ -3953,6 +4005,9 @@ def _fila_historial_desde_body(body):
         "payload": payload,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
+    if "sketch_data" in data or (isinstance(snapshot, dict) and "sketch_data" in snapshot):
+        crudo = data.get("sketch_data") if "sketch_data" in data else snapshot.get("sketch_data")
+        fila["sketch_data"] = _sketch_data_normalizado(crudo)
     if _es_uuid(ident):
         fila["id"] = str(ident).strip()
     return fila
@@ -6492,9 +6547,32 @@ def _fila_tenant_json(fila):
     return limpia
 
 
+def _persistir_sketch_data(sb, contratista, ident, sketch):
+    ident = str(ident or "").strip()
+    if not _es_uuid(ident) or sketch is None:
+        return
+    cid = str((contratista or {}).get("id") or "").strip()
+    uid = str((contratista or {}).get("user_id") or "").strip()
+    payload = {"sketch_data": _sketch_data_normalizado(sketch)}
+    try:
+        query = sb.table(TABLA_HISTORIAL).update(payload).eq("id", ident)
+        if cid:
+            query = query.eq("contratista_id", cid)
+        if _es_uuid(uid):
+            query = query.or_(f"user_id.eq.{uid},user_id.is.null")
+        query.execute()
+    except Exception as err:
+        detalle = str(err)
+        if "sketch_data" in detalle or "42703" in detalle or "PGRST204" in detalle:
+            print("--> sketch_data: columna ausente. Ejecuta ALTER TABLE public.historial_estimados ADD COLUMN sketch_data jsonb.")
+            return
+        print(f"--> sketch_data: {err}")
+
+
 def _guardar_historial_tabla(sb, contratista, fila):
     cid = contratista["id"]
     fila = dict(fila)
+    sketch = fila.pop("sketch_data", None)
     fila["contratista_id"] = cid
     uid = _user_id_de_contratista(sb, contratista)
     if uid:
@@ -6554,35 +6632,54 @@ def _guardar_historial_tabla(sb, contratista, fila):
                 return query.execute()
             raise
 
+    if existente and _es_uuid(str((contratista or {}).get("user_id") or "")):
+        ajeno = str(existente.get("user_id") or "").strip()
+        if ajeno and ajeno != str(contratista.get("user_id")):
+            raise PermissionError("This estimate belongs to another user.")
     if existente:
         ident = existente.get("id")
         update = {k: v for k, v in fila.items() if k != "id"}
         _escribir("update", update, ident)
-        return _buscar_historial_por_id(sb, ident, cid) or {**existente, **update, "id": ident}
-    insert = {k: v for k, v in fila.items() if k != "id"}
-    res = _escribir("insert", insert)
-    rows = list(res.data or [])
-    return rows[0] if rows else insert
+        guardado = _buscar_historial_por_id(sb, ident, cid) or {**existente, **update, "id": ident}
+    else:
+        insert = {k: v for k, v in fila.items() if k != "id"}
+        res = _escribir("insert", insert)
+        rows = list(res.data or [])
+        guardado = rows[0] if rows else insert
+    if sketch is not None and isinstance(guardado, dict):
+        _persistir_sketch_data(sb, contratista, guardado.get("id"), sketch)
+        guardado = dict(guardado)
+        guardado["sketch_data"] = _sketch_data_normalizado(sketch)
+    return guardado
 
 
 def guardar_historial_tenant(contratista, fila):
     sb = _supabase_client()
     if sb is None:
         raise RuntimeError("Supabase no configurado")
+    fila = dict(fila or {})
+    sketch = fila.pop("sketch_data", None)
     payload = _fila_tenant_json(fila)
+    row = None
     try:
         data = _rpc_tenant(sb, "guardar_historial_tenant", {
             "p_token": contratista["token"],
             "p_fila": payload,
         })
-        row = _dict_rpc(data)
-        if row:
-            return row
+        row = _dict_rpc(data) or None
     except Exception as err:
         if not _error_sin_funcion_tenant(err):
             raise
         _aviso_multitenant(err)
-    return _guardar_historial_tabla(sb, contratista, payload)
+    if not row:
+        fila["sketch_data"] = sketch
+        row = _guardar_historial_tabla(sb, contratista, fila)
+        sketch = None
+    if sketch is not None and isinstance(row, dict) and _historial_visible_para(row, contratista):
+        _persistir_sketch_data(sb, contratista, row.get("id"), sketch)
+        row = dict(row)
+        row["sketch_data"] = _sketch_data_normalizado(sketch)
+    return row
 
 
 def listar_historial_tenant(contratista):
@@ -6591,19 +6688,20 @@ def listar_historial_tenant(contratista):
         raise RuntimeError("Supabase no configurado")
     try:
         data = _rpc_tenant(sb, "listar_historial_tenant", {"p_token": contratista["token"]})
-        return _lista_rpc(data)
+        rows = _lista_rpc(data)
     except Exception as err:
         if not _error_sin_funcion_tenant(err):
             raise
-    res = (
+        res = (
         sb.table(TABLA_HISTORIAL)
         .select("id,folio,tipo,cliente_nombre,fecha,total,estado,updated_at,cliente,snapshot,contratista_id,token_aceptacion,firmas")
         .eq("contratista_id", contratista["id"])
         .order("updated_at", desc=True)
         .limit(100)
         .execute()
-    )
-    return list(res.data or [])
+        )
+        rows = list(res.data or [])
+    return [row for row in rows if _historial_visible_para(row, contratista)]
 
 
 def _sembrar_estimado_ejemplo(contratista):
@@ -6965,11 +7063,12 @@ def obtener_historial_tenant(contratista, ident):
             "p_token": contratista["token"],
             "p_ident": str(ident or ""),
         })
-        return _dict_rpc(data)
+        row = _dict_rpc(data)
     except Exception as err:
         if not _error_sin_funcion_tenant(err):
             raise
-    return _buscar_historial_por_id(sb, ident, contratista["id"])
+        row = _buscar_historial_por_id(sb, ident, contratista["id"])
+    return _historial_visible_para(row, contratista)
 
 
 _RE_FIRMA_PNG = re.compile(r"^data:image/png;base64,[A-Za-z0-9+/=\s]+$")
@@ -7037,6 +7136,7 @@ def _buscar_borrador_activo(sb, contratista, tipo, ident=None):
 def _guardar_borrador_tabla(sb, contratista, fila):
     cid = contratista["id"]
     fila = dict(fila)
+    sketch = fila.pop("sketch_data", None)
     fila["contratista_id"] = cid
     uid = _user_id_de_contratista(sb, contratista)
     if uid:
@@ -7071,15 +7171,25 @@ def _guardar_borrador_tabla(sb, contratista, fila):
                 return query.execute()
             raise
 
+    if existente and _es_uuid(str((contratista or {}).get("user_id") or "")):
+        ajeno = str(existente.get("user_id") or "").strip()
+        if ajeno and ajeno != str(contratista.get("user_id")):
+            raise PermissionError("This estimate belongs to another user.")
     if existente:
         ident = existente.get("id")
         update = {k: v for k, v in fila.items() if k != "id"}
         _escribir("update", update, ident)
-        return _buscar_historial_por_id(sb, ident, cid) or {**existente, **update, "id": ident}
-    insert = {k: v for k, v in fila.items() if k != "id"}
-    res = _escribir("insert", insert)
-    rows = list(res.data or [])
-    return rows[0] if rows else insert
+        guardado = _buscar_historial_por_id(sb, ident, cid) or {**existente, **update, "id": ident}
+    else:
+        insert = {k: v for k, v in fila.items() if k != "id"}
+        res = _escribir("insert", insert)
+        rows = list(res.data or [])
+        guardado = rows[0] if rows else insert
+    if sketch is not None and isinstance(guardado, dict):
+        _persistir_sketch_data(sb, contratista, guardado.get("id"), sketch)
+        guardado = dict(guardado)
+        guardado["sketch_data"] = _sketch_data_normalizado(sketch)
+    return guardado
 
 
 def _ip_solicitud():
@@ -7126,6 +7236,8 @@ def _publico_desde_historial(doc, contratista=None):
         "contratista_email": (contratista or {}).get("email") or company.get("email") or "",
         "contratista_telefono": company.get("phone") or (contratista or {}).get("telefono") or "",
         "nombre_empresa": (contratista or {}).get("nombre_empresa") or company.get("name") or vista.get("nombre_empresa") or "",
+        "empresa_direccion": company.get("address") or company.get("street") or "",
+        "logo": company.get("logo") or (contratista or {}).get("logo") or "",
         "representante": company.get("representative") or "",
         "estado": doc.get("estado") or vista.get("status") or vista.get("estado"),
     })
@@ -7369,6 +7481,59 @@ def _extraer_firmas_documento(datos):
     }
 
 
+def _svgs_plano(sketch):
+    plan = _sketch_desde_row({"sketch_data": sketch})
+    if not plan.get("rooms"):
+        return {"rooms": [], "full": ""}
+    script = os.path.join(app.root_path, "floorplan-engine", "cli-render.js")
+    if not os.path.isfile(script):
+        return {"rooms": [], "full": ""}
+    try:
+        proc = subprocess.run(
+            ["node", script],
+            input=json.dumps(plan),
+            text=True,
+            capture_output=True,
+            timeout=20,
+            cwd=app.root_path,
+        )
+    except Exception as err:
+        print(f"--> sketch svg: {err}")
+        return {"rooms": [], "full": ""}
+    if proc.returncode != 0:
+        print(f"--> sketch svg: {(proc.stderr or '')[:400]}")
+        return {"rooms": [], "full": ""}
+    try:
+        data = json.loads(proc.stdout or "{}")
+    except Exception:
+        return {"rooms": [], "full": ""}
+    rooms = data.get("rooms") if isinstance(data.get("rooms"), list) else []
+    return {"rooms": rooms, "full": str(data.get("full") or "")}
+
+
+def _filas_area_para_cuarto(datos, room_id, room_name):
+    snapshot = datos.get("snapshot") if isinstance(datos.get("snapshot"), dict) else {}
+    areas = datos.get("areas") if isinstance(datos.get("areas"), list) else []
+    if not areas:
+        areas = snapshot.get("areas") if isinstance(snapshot.get("areas"), list) else []
+    nombre = str(room_name or "").strip().lower()
+    for area in areas:
+        if not isinstance(area, dict):
+            continue
+        rid = str(area.get("roomId") or area.get("qbHabitacionId") or "").strip()
+        titulo = str(area.get("title") or area.get("titleEn") or "").strip().lower()
+        if (room_id and rid == room_id) or (nombre and titulo == nombre):
+            rows = area.get("rows") if isinstance(area.get("rows"), list) else []
+            filas = []
+            for raw in rows:
+                if isinstance(raw, dict):
+                    filas.append(_linea_contrato_publico(raw))
+                elif isinstance(raw, (list, tuple)):
+                    filas.append(_linea_contrato_publico(raw))
+            return [fila for fila in filas if fila]
+    return []
+
+
 def _vista_contrato_publico(datos):
     datos = datos or {}
     bloques = _areas_contrato_publico(datos)
@@ -7457,12 +7622,30 @@ def _vista_contrato_publico(datos):
     plano_imagen = str((plano or {}).get("imagen") or "").strip()
     if not plano_imagen.startswith("data:image/"):
         plano_imagen = ""
+    logo = str(datos.get("logo") or company.get("logo") or "").strip()
+    if not (logo.startswith("data:image/") or logo.startswith("http://") or logo.startswith("https://")):
+        logo = ""
+    svgs = _svgs_plano(datos.get("sketch_data") if datos.get("sketch_data") is not None else snapshot.get("sketch_data"))
+    habitaciones = []
+    for room in svgs.get("rooms") or []:
+        if not isinstance(room, dict):
+            continue
+        metrics = room.get("metrics") if isinstance(room.get("metrics"), dict) else {}
+        habitaciones.append({
+            "id": room.get("id") or "",
+            "name": room.get("name") or "",
+            "svg": room.get("svg") or "",
+            "metrics": metrics,
+            "filas": _filas_area_para_cuarto(datos, room.get("id") or "", room.get("name") or ""),
+        })
     return {
         "tipo": tipo_clave,
         "tipo_label": tipo_label,
         "empresa": datos.get("nombre_empresa") or company.get("name") or "",
         "empresa_email": datos.get("contratista_email") or company.get("email") or "",
         "empresa_telefono": datos.get("contratista_telefono") or company.get("phone") or "",
+        "empresa_direccion": datos.get("empresa_direccion") or company.get("address") or company.get("street") or "",
+        "logo": logo,
         "representante": datos.get("representante") or company.get("representative") or "",
         "servicio": _servicio_comercial_ingles(company.get("service") or datos.get("servicio") or ""),
         "folio": datos.get("folio") or "",
@@ -7520,6 +7703,8 @@ def _vista_contrato_publico(datos):
         ),
         "firma_contratista_fecha": firmas.get("contratistaFecha") or "",
         "plano_imagen": plano_imagen,
+        "habitaciones_plano": habitaciones,
+        "plano_completo_svg": svgs.get("full") or "",
     }
 
 

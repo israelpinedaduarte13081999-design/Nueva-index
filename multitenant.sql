@@ -444,6 +444,19 @@ begin
     returning * into v_row;
   end if;
 
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'historial_estimados'
+      and column_name = 'sketch_data'
+  ) and p_fila ? 'sketch_data' then
+    update public.historial_estimados
+      set sketch_data = p_fila->'sketch_data'
+    where id = v_row.id
+      and contratista_id = v_cid
+      and (v_uid is null or user_id is null or user_id = v_uid);
+  end if;
+
   return to_jsonb(v_row);
 end;
 $$;

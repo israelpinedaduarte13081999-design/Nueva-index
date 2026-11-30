@@ -182,6 +182,10 @@
       min-height: 12px;
     }
     img.plano { display: block; max-width: 100%; max-height: 420px; margin: 8px 0 12px; border: 1px solid #dbe3ee; }
+    .room-sheet { break-before: page; page-break-before: always; break-inside: avoid; page-break-inside: avoid; }
+    .room-sheet svg, .plan-end svg { display: block; max-width: 100%; height: auto; }
+    .plan-end { break-inside: avoid; page-break-inside: avoid; margin-top: 14px; }
+    .logo-empresa { display: block; max-height: 42px; width: auto; margin-bottom: 6px; }
   </style>
 </head>
 <body>
@@ -190,7 +194,7 @@
 
   {% if es_invoice %}
   <div class="brand-banner">
-    <div class="company">{{ d.empresa or "QuantixBuilds" }}</div>
+    <div class="company">{{ d.empresa or "" }}</div>
     <div class="doc-type">INVOICE</div>
     {% if d.servicio %}<div class="muted-light">{{ d.servicio }}</div>{% endif %}
     {% if d.folio %}<div class="folio"># {{ d.folio }}</div>{% endif %}
@@ -200,7 +204,7 @@
   {% else %}
   <div class="head">
     <div class="head-left">
-      <div class="brand">{{ d.empresa or "QuantixBuilds" }}</div>
+      <div class="brand">{{ d.empresa or "" }}</div>
       {% if d.representante %}<div class="muted">{{ d.representante }}</div>{% endif %}
       {% if d.empresa_email %}<div class="muted">{{ d.empresa_email }}</div>{% endif %}
       {% if d.empresa_telefono %}<div class="muted">{{ d.empresa_telefono }}</div>{% endif %}
@@ -218,18 +222,22 @@
   <table class="partes">
     <tr>
       <td>
-        <span class="label">Prepared for</span>
-        <strong>{{ d.cliente or "—" }}</strong>
-        {% if d.cliente_email %}<div class="muted">{{ d.cliente_email }}</div>{% endif %}
-        {% if d.cliente_telefono %}<div class="muted">{{ d.cliente_telefono }}</div>{% endif %}
-        {% if d.direccion %}<div class="muted">{{ d.direccion }}</div>{% endif %}
+        <span class="label">Contractor</span>
+        {% if d.logo %}<img class="logo-empresa" src="{{ d.logo }}" alt="">{% endif %}
+        <strong>{{ d.empresa or "" }}</strong>
+        {% if d.representante %}<div class="muted">{{ d.representante }}</div>{% endif %}
+        {% if d.empresa_direccion %}<div class="muted">{{ d.empresa_direccion }}</div>{% endif %}
+        {% if d.empresa_telefono %}<div class="muted">{{ d.empresa_telefono }}</div>{% endif %}
+        {% if d.empresa_email %}<div class="muted">{{ d.empresa_email }}</div>{% endif %}
       </td>
       <td>
-        <span class="label">Prepared by</span>
-        <strong>{{ d.empresa or "QuantixBuilds" }}</strong>
-        {% if d.representante %}<div class="muted">{{ d.representante }}</div>{% endif %}
-        {% if d.empresa_email %}<div class="muted">{{ d.empresa_email }}</div>{% endif %}
+        <span class="label">Reference</span>
+        <strong>{{ d.empresa or "" }}</strong>
+        {% if d.empresa_direccion %}<div class="muted">{{ d.empresa_direccion }}</div>{% endif %}
         {% if d.empresa_telefono %}<div class="muted">{{ d.empresa_telefono }}</div>{% endif %}
+        {% if d.empresa_email %}<div class="muted">{{ d.empresa_email }}</div>{% endif %}
+        {% if d.cliente %}<div class="muted">{{ d.cliente }}</div>{% endif %}
+        {% if d.direccion %}<div class="muted">{{ d.direccion }}</div>{% endif %}
       </td>
     </tr>
   </table>
@@ -395,6 +403,37 @@
     </div>
   </div>
   {% endif %}
+  {% endif %}
+
+  {% for hab in d.habitaciones_plano or [] %}
+  <section class="room-sheet">
+    <h2>{{ hab.name }}</h2>
+    {{ hab.svg|safe }}
+    {% set m = hab.metrics or {} %}
+    <p class="muted">{{ "%.2f"|format(m.sf_floor or 0) }} SF Floor · {{ "%.2f"|format(m.sy_flooring or 0) }} SY Flooring · {{ "%.2f"|format(m.lf_floor_perimeter or 0) }} LF Floor Perimeter · {{ "%.2f"|format(m.sf_walls or 0) }} SF Walls · {{ "%.2f"|format(m.sf_ceiling or 0) }} SF Ceiling</p>
+    {% if hab.filas %}
+    <table class="items">
+      <thead><tr><th>Description</th><th class="num">QTY</th><th>Unit</th><th class="num">Unit Price</th><th class="num">Total</th></tr></thead>
+      <tbody>
+        {% for f in hab.filas %}
+        <tr>
+          <td>{{ f.descripcion }}</td>
+          <td class="num">{{ f.cantidad_txt }}</td>
+          <td>{{ f.unidad }}</td>
+          <td class="num">{{ f.precio_txt }}</td>
+          <td class="num">{{ f.subtotal_txt }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </section>
+  {% endfor %}
+  {% if d.plano_completo_svg %}
+  <section class="plan-end">
+    <h2>SKETCH1 - Main Level</h2>
+    {{ d.plano_completo_svg|safe }}
+  </section>
   {% endif %}
 </body>
 </html>
