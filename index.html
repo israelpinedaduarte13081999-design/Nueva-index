@@ -5811,14 +5811,22 @@
       }
       return (plano&&typeof plano==='object')?plano:null;
     }
+    function nombreHabitacionLibre(room, fallback){
+      if(!room||typeof room!=='object')return fallback;
+      const raw=room.room_name!=null?room.room_name:(room.name!=null?room.name:null);
+      if(raw==null)return fallback;
+      return String(raw).replace(/\s+/g,' ').trim();
+    }
     function habitacionesDesdePlano(plano){
       const data=parsearPlanoDocumento(plano)||{};
+      const sketch=parsearPlanoDocumento(data.sketch_data)||parsearPlanoDocumento(data.sketch);
+      const desdeSketch=sketch&&Array.isArray(sketch.rooms)&&sketch.rooms.length?sketch.rooms:null;
       const json=parsearPlanoDocumento(data.json)||data;
       const medidas=parsearPlanoDocumento(data.medidas)||parsearPlanoDocumento(json.medidas)||{};
-      const crudo=Array.isArray(medidas.rooms)?medidas.rooms:(Array.isArray(json.rooms)?json.rooms:[]);
+      const crudo=desdeSketch||(Array.isArray(medidas.rooms)?medidas.rooms:(Array.isArray(json.rooms)?json.rooms:[]));
       return crudo.filter(r=>r&&typeof r==='object').map((room,i)=>{
-        const name=String(room.room_name||room.name||('Room '+(i+1))).trim()||('Room '+(i+1));
-        const id=String(room.id||('sketch-'+claveHabitacionPartida(name)+'-'+i));
+        const name=nombreHabitacionLibre(room,'Room '+(i+1));
+        const id=String(room.id||('sketch-'+claveHabitacionPartida(name||('room-'+(i+1)))+'-'+i));
         return {
           id,
           name,
@@ -6028,10 +6036,23 @@
       }
       pintarArbolPartidas();
     }
+    function aplicarNombresHabitacionesPlano(){
+      habitacionesDesdePlano(QB_PLANO).forEach(room=>{
+        const area=[...document.querySelectorAll('#areas .area')].find(a=>areaCoincideHabitacion(a,room));
+        if(!area)return;
+        area.dataset.roomId=room.id;
+        area.dataset.qbDesdePlano='1';
+        const title=area.querySelector('.area-title');
+        if(title&&document.activeElement!==title)title.value=room.name;
+        area.dataset.titleEn=room.name;
+        area.dataset.titleEs=room.name;
+      });
+    }
     function asignarPlanoDocumento(plano){
       const parsed=parsearPlanoDocumento(plano);
       if(parsed)QB_PLANO=parsed;
       else if(plano==null)QB_PLANO=null;
+      aplicarNombresHabitacionesPlano();
       sincronizarArbolPartidas();
     }
     async function cargarPlanoDocumento(id){
@@ -6042,7 +6063,7 @@
         const res=await fetch('/api/proyecto/'+encodeURIComponent(ident)+'/sketch',{headers:headers,credentials:'same-origin'});
         if(!res.ok)return;
         const data=await res.json();
-        if(data&&(data.json||data.medidas))asignarPlanoDocumento({json:data.json,medidas:data.medidas});
+        if(data&&(data.sketch_data||data.json||data.medidas))asignarPlanoDocumento({json:data.json,medidas:data.medidas,sketch_data:data.sketch_data||{rooms:[]}});
       }catch(_){}
     }
     function asegurarAreaHabitacion(room){
@@ -7296,7 +7317,7 @@
       if(typeof update==='function')update();
       reinyectarDescripcionesEstimado(data);
       reinyectarPreciosEstimado(data);
-      if(typeof asignarPlanoDocumento==='function')asignarPlanoDocumento(data.plano||(data.snapshot&&data.snapshot.plano)||null);
+      if(typeof asignarPlanoDocumento==='function')asignarPlanoDocumento(Object.assign({},data.plano||(data.snapshot&&data.snapshot.plano)||{},{sketch_data:(data.sketch_data)||(data.snapshot&&data.snapshot.sketch_data)||{rooms:[]}}));
       if(typeof sincronizarArbolPartidas==='function')sincronizarArbolPartidas();
       if(data.firmas) restaurarFirmasDocumento(data.firmas);
       }finally{
@@ -7930,7 +7951,7 @@
       if(typeof update==='function')update();
       reinyectarDescripcionesEstimado(data);
       reinyectarPreciosEstimado(data);
-      if(typeof asignarPlanoDocumento==='function')asignarPlanoDocumento(data.plano||(reg&&reg.plano)||null);
+      if(typeof asignarPlanoDocumento==='function')asignarPlanoDocumento(Object.assign({},data.plano||(reg&&reg.plano)||{},{sketch_data:data.sketch_data||(reg&&reg.sketch_data)||{rooms:[]}}));
       window.__qbSketchPendiente=data.sketch_data||(reg&&reg.sketch_data)||{rooms:[]};
       if(typeof window.qbFloorplanCargar==='function') window.qbFloorplanCargar(window.__qbSketchPendiente);
       if(typeof sincronizarArbolPartidas==='function')sincronizarArbolPartidas();

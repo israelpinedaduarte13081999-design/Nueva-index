@@ -579,7 +579,7 @@
         x += size + gap;
         if (x > size * 6) { x = 0; y += size + gap; }
       }
-      const placed = addRect(snap(x), snap(y), size, size, nextRoomName({ w: size, h: size }, plan.rooms.length > 0), true);
+      const placed = addRect(snap(x), snap(y), size, size, nextRoomName(), true);
       if (placed) lockShared(placed);
       setTool("select");
       const ready = projectWithTakeoff(plan).rooms.find((room) => room.id === selection.id);
@@ -660,17 +660,11 @@
       document.getElementById("draft").innerHTML = html;
     }
     function closeReach() { return Math.max(0.85, pxToFt(18)); }
-    function nextRoomName(box, attached) {
-      const small = box && (box.w <= 6.05 || box.h <= 6.05);
-      if (attached && small) {
-        const n = plan.rooms.filter((room) => String(room.name).toUpperCase().indexOf("CLOSET") === 0).length;
-        return n ? `CLOSET ${n + 1}` : "CLOSET";
-      }
-      const names = plan.rooms.map((room) => String(room.name).toUpperCase());
-      if (!names.includes("ROOM")) return "ROOM";
-      let i = 2;
-      while (names.includes("ROOM " + i)) i += 1;
-      return "ROOM " + i;
+    function nextRoomName() {
+      const used = new Set(plan.rooms.map((room) => String(room.name || "").trim().toLowerCase()));
+      let i = 1;
+      while (used.has("room " + i)) i += 1;
+      return "Room " + i;
     }
     function chainCentroid(pts) {
       let x = 0, y = 0;
@@ -714,7 +708,7 @@
       const attached = closestEdge(points[0], closeReach());
       const room = {
         id: uid("room"),
-        name: nextRoomName(box, !!attached),
+        name: nextRoomName(),
         included: true,
         height_ft: 8,
         openings: []
@@ -753,7 +747,7 @@
       if (w < 0) { x += w; w = -w; }
       if (h < 0) { y += h; h = -h; }
       if (w < 0.5 || h < 0.5) return null;
-      const room = { id: uid("room"), name: name || "Room", included: included !== false, x, y, width_ft: w, length_ft: h, height_ft: 8, openings: [] };
+      const room = { id: uid("room"), name: name == null ? nextRoomName() : String(name).replace(/\s+/g, " ").trim(), included: included !== false, x, y, width_ft: w, length_ft: h, height_ft: 8, openings: [] };
       plan.rooms.push(room);
       selection = { type: "room", id: room.id };
       markDirty();
@@ -1654,7 +1648,7 @@
           drag = null;
           setTool("select");
           return;
-        } else addRect(rect.x, rect.y, rect.w, rect.h, "Area", true);
+        } else addRect(rect.x, rect.y, rect.w, rect.h, nextRoomName(), true);
       }
       drag = null;
       paint();

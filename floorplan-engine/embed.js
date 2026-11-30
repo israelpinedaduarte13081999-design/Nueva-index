@@ -131,7 +131,12 @@ function sincronizarCantidades(intento) {
       }
       if (!area) return;
       const title = area.querySelector(".area-title");
-      if (title && area.dataset.qbDesdePlano === "1") title.value = room.name;
+      const nombre = room.name == null ? "" : String(room.name);
+      if (title && document.activeElement !== title) title.value = nombre;
+      area.dataset.titleEn = nombre;
+      area.dataset.titleEs = nombre;
+      area.dataset.roomId = room.id;
+      area.dataset.qbDesdePlano = "1";
       filaMedida(area, esPiso, "sf_floor", "Flooring", room.metrics.sf_floor, "SF");
       filaMedida(area, esMoldura, "lf_floor_perimeter", "Quarter round", room.metrics.lf_floor_perimeter, "LF");
     });

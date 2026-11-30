@@ -6775,6 +6775,47 @@ def _num_medida(valor):
         return 0.0
 
 
+def _areas_con_nombres_sketch(areas, sketch):
+    """Copy each sketch room name onto the estimate area linked by room id."""
+    if not isinstance(areas, list) or not isinstance(sketch, dict):
+        return areas if isinstance(areas, list) else []
+    nombres = {}
+    for room in sketch.get("rooms") or []:
+        if not isinstance(room, dict):
+            continue
+        rid = str(room.get("id") or "").strip()
+        if rid:
+            nombres[rid] = _nombre_cuarto_plano(room, "")
+    if not nombres:
+        return areas
+    out = []
+    for area in areas:
+        if not isinstance(area, dict):
+            out.append(area)
+            continue
+        rid = str(area.get("roomId") or area.get("qbHabitacionId") or "").strip()
+        if rid in nombres:
+            area = dict(area)
+            area["title"] = nombres[rid]
+            area["titleEn"] = nombres[rid]
+            area["titleEs"] = nombres[rid]
+        out.append(area)
+    return out
+
+
+def _nombre_cuarto_plano(room, default=""):
+    """Keep a cleared room name empty. Only a missing name uses the fallback."""
+    if not isinstance(room, dict):
+        return default
+    if room.get("room_name") is not None:
+        raw = room.get("room_name")
+    elif room.get("name") is not None:
+        raw = room.get("name")
+    else:
+        return default
+    return re.sub(r"\s+", " ", str(raw)).strip()
+
+
 def _medidas_desde_plano_json(plano_json):
     if not isinstance(plano_json, dict):
         return {"rooms": [], "totals": {}}
@@ -6792,7 +6833,7 @@ def _medidas_desde_plano_json(plano_json):
         trim = _num_medida(room.get("trim_lf") if room.get("trim_lf") not in (None, "") else peri)
         out.append({
             "id": str(room.get("id") or ""),
-            "room_name": str(room.get("room_name") or room.get("name") or "Room").strip() or "Room",
+            "room_name": _nombre_cuarto_plano(room, "Room"),
             "level": str(room.get("level") or room.get("nivel") or room.get("level_name") or "Main level").strip() or "Main level",
             "floor_sf": floor,
             "ceiling_sf": _num_medida(room.get("ceiling_sf") or floor),
@@ -6835,7 +6876,7 @@ def _fila_medida_plano(desc, qty, unit, clave):
 
 
 def _area_desde_habitacion_plano(room, existente=None):
-    nombre = str((room or {}).get("room_name") or (room or {}).get("name") or "Room").strip() or "Room"
+    nombre = _nombre_cuarto_plano(room, "Room")
     room_id = str((room or {}).get("id") or nombre)
     rows = []
     if isinstance(existente, dict):
@@ -9789,6 +9830,8 @@ def api_sketch_proyecto(doc_id):
                 snap = {}
             snap = dict(snap)
             snap["sketch_data"] = sketch
+            if isinstance(snap.get("areas"), list):
+                snap["areas"] = _areas_con_nombres_sketch(snap.get("areas"), sketch)
             query = sb.table(TABLA_HISTORIAL).update({"snapshot": snap}).eq("id", ident)
             cid = str((contratista or {}).get("id") or "").strip()
             uid = str((contratista or {}).get("user_id") or "").strip()
