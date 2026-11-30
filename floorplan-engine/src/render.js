@@ -103,7 +103,7 @@ function drawRoom(project, room, opts) {
   edges.forEach((edge) => {
     parts.push(drawEdge(room, edge, thick, openingsOn(room, edge.index)));
   });
-  if (opts.label) {
+  if (opts.label && String(room.name || "").trim()) {
     const c = centroid(room.points);
     const lines = wrapLabel(room.name, 16);
     lines.forEach((label, i) => {
@@ -174,7 +174,9 @@ function shift(p, edge, thick) {
 function drawOpening(room, edge, op, thick) {
   const a = toPx(pointOnEdge(edge, op.offset_ft));
   const b = toPx(pointOnEdge(edge, op.offset_ft + op.width_ft));
-  const parts = [];
+  const parts = [
+    `<line x1="${n(a.x)}" y1="${n(a.y)}" x2="${n(b.x)}" y2="${n(b.y)}" stroke="transparent" stroke-width="16" pointer-events="stroke"/>`
+  ];
   if (op.kind === "missing_wall") {
     parts.push(line(shift(a, edge, thick * 0.15), shift(b, edge, thick * 0.15), 0.8, "#9aa0a6"));
   } else if (op.kind === "window") {
@@ -280,8 +282,11 @@ function drawLooseWall(project, wall) {
     ny: (b.x - a.x) / len,
   };
   const thick = project.wall_thickness_ft * PX * 0.5;
+  const pa = toPx(a);
+  const pb = toPx(b);
   return (
     `<g data-wall="${esc(wall.id || "")}">` +
+    `<line x1="${n(pa.x)}" y1="${n(pa.y)}" x2="${n(pb.x)}" y2="${n(pb.y)}" stroke="transparent" stroke-width="16" pointer-events="stroke"/>` +
     doubleSegment(edge, 0, len, thick) +
     (len >= 1 ? drawDimension(edge, thick) : "") +
     `</g>`
@@ -293,10 +298,20 @@ function drawFixture(fixture) {
   const y = fixture.y * PX;
   const w = fixture.width_ft * PX;
   const h = fixture.length_ft * PX;
+  const name = String(fixture.name || "").trim();
+  let label = "";
+  if (name) {
+    const tw = Math.max(28, name.length * 5.4);
+    label =
+      `<rect data-label="${esc(fixture.id || "")}" x="${n(x + w / 2 - tw / 2)}" y="${n(y + h / 2 - 8)}" width="${n(tw)}" height="16" fill="transparent"/>` +
+      `<text data-label="${esc(fixture.id || "")}" x="${n(x + w / 2)}" y="${n(y + h / 2)}" fill="#1a1a1a" ` +
+      `font-family="Arial, Helvetica, sans-serif" font-size="8" font-weight="600" text-anchor="middle" ` +
+      `dominant-baseline="middle" style="cursor:text">${esc(name)}</text>`;
+  }
   return (
     `<g data-fixture="${esc(fixture.id || "")}">` +
     `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="#fff" stroke="#1b7f3a" stroke-width="1.4"/>` +
-    text(x + w / 2, y + h / 2, fixture.name, 8, "middle", 600) +
+    label +
     `</g>`
   );
 }

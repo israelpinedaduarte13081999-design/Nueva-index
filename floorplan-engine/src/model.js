@@ -30,7 +30,7 @@ export function normalizeRoom(room, index, defaultHeight) {
   const edges = edgesOf(points);
   return {
     id: room.id || `room-${index + 1}`,
-    name: englishLabel(room.name || `Room ${index + 1}`),
+    name: room.name == null ? englishLabel(`Room ${index + 1}`) : englishLabel(room.name),
     included: room.included !== false,
     height_ft: height,
     flooring_angle: Number(room.flooring_angle) || 0,
@@ -99,7 +99,7 @@ function normalizeWall(item, index) {
 function normalizeFixture(item, index) {
   return {
     id: item.id || `fixture-${index + 1}`,
-    name: englishLabel(item.name || "CABINET"),
+    name: item.name == null ? "CABINET" : englishLabel(item.name),
     x: Number(item.x) || 0,
     y: Number(item.y) || 0,
     width_ft: Number(item.width_ft) > 0 ? Number(item.width_ft) : 1.5,

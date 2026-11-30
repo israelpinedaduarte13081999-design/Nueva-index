@@ -7,14 +7,14 @@
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; background: #f4f7fa; color: #1c2833; font-family: "Segoe UI", Arial, sans-serif; }
-    body { display: flex; flex-direction: column; }
+    body { display: flex; flex-direction: column; min-width: 0; }
     button, input, select { font: inherit; color: inherit; }
     button { background: #fff; border: 1px solid transparent; border-radius: 4px; padding: 4px 8px; cursor: pointer; }
     button:hover { background: #f3f6f8; }
     button.on { background: #f0a04a; border-color: #d8882c; }
     button:disabled { opacity: .45; cursor: default; }
     [hidden] { display: none !important; }
-    .top { background: #fff; border-bottom: 1px solid #d5dee6; }
+    .top { background: #fff; border-bottom: 1px solid #d5dee6; width: 100%; min-width: 0; }
     .titlebar { display: flex; align-items: center; gap: 14px; padding: 8px 12px 0; }
     .titlebar h1 { margin: 0; font-size: 18px; font-weight: 600; }
     .saved { color: #2e7d4f; font-size: 13px; }
@@ -24,8 +24,11 @@
     .tabs { display: flex; gap: 16px; padding: 6px 14px 0; font-size: 13px; }
     .tabs button { border-radius: 0; padding: 6px 2px; background: transparent; }
     .tabs button.on { background: transparent; border: none; border-bottom: 2px solid #16324f; color: #16324f; font-weight: 650; }
-    .toolbar { display: flex; flex-wrap: wrap; gap: 4px 2px; padding: 6px 8px 8px; align-items: center; }
-    .tool { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #243140; min-height: 28px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px 8px; align-items: center; width: 100%; min-width: 0; }
+    .tool { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #243140; min-height: 26px; padding: 3px 6px; white-space: nowrap; flex: 0 0 auto; }
+    .tool-actions { display: inline-flex; flex: 0 0 auto; gap: 4px; margin-left: auto; }
+    .tool.danger { color: #b42318; font-weight: 700; background: #fff5f4; border-color: #e7b4ae; }
+    .tool.danger:hover { background: #fde8e6; }
     .tool svg { display: block; }
     .sep { width: 1px; height: 22px; background: #d5dee6; margin: 0 4px; }
     .menu { position: relative; }
@@ -34,7 +37,10 @@
     .menu .pop[hidden] { display: none; }
     .props { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: end; padding: 8px 12px; background: #fff; border-bottom: 1px solid #d5dee6; max-width: 100%; }
     .props label { display: grid; gap: 2px; font-size: 11px; color: #526170; flex: 0 0 auto; }
-    .props .name-field { flex: 0 1 200px; min-width: 148px; max-width: 220px; }
+    .props .name-field { flex: 0 1 220px; min-width: 160px; max-width: 240px; }
+    .props .name-row { display: flex; gap: 4px; align-items: center; }
+    .props .name-row input { flex: 1; }
+    .props .clear-name { width: 26px; height: 26px; padding: 0; border: 1px solid #e7b4ae; color: #b42318; font-weight: 700; background: #fff5f4; }
     .props .anchor-field { display: flex; flex-direction: row; align-items: center; gap: 6px; align-self: center; padding-bottom: 6px; font-weight: 650; color: #16324f; }
     .props input[type="text"] { width: 100%; min-width: 0; border: 1px solid #c5d0da; border-radius: 4px; padding: 4px 6px; }
     .props input[type="number"] { width: 52px; border: 1px solid #c5d0da; border-radius: 4px; padding: 4px 6px; }
@@ -52,6 +58,10 @@
     .pill { border: 1px solid #c5d0da; background: #f7f9fb; border-radius: 3px; padding: 3px 8px; }
     .status .spacer { flex: 1; }
     .hint { color: #5d6b78; }
+    .context { position: fixed; z-index: 30; min-width: 168px; background: #fff; border: 1px solid #d5dee6; border-radius: 6px; padding: 4px; box-shadow: 0 8px 24px rgba(20,40,60,.16); }
+    .context button { display: block; width: 100%; text-align: left; padding: 6px 8px; background: transparent; }
+    .context button:hover { background: #f3f6f8; }
+    .context button.danger { color: #b42318; font-weight: 700; }
   </style>
 </head>
 <body>
@@ -102,7 +112,10 @@
       <span class="sep"></span>
       <button type="button" class="tool" data-tool="block">Block</button>
       <button type="button" class="tool" data-tool="area">Area</button>
-      <button type="button" class="tool" id="delete">Delete</button>
+      <span class="tool-actions">
+        <button type="button" class="tool" id="undo" title="Undo">Deshacer</button>
+        <button type="button" class="tool danger" id="delete" title="Delete">Borrar</button>
+      </span>
     </div>
     <div class="toolbar" id="options" hidden>
       <label class="tool">Snap
@@ -119,7 +132,9 @@
     </div>
   </header>
   <form class="props" id="props" hidden>
-    <label class="name-field">Room Name<input id="prop-name" type="text" list="room-names" autocomplete="off"></label>
+    <label class="name-field">Name
+      <span class="name-row"><input id="prop-name" type="text" list="room-names" autocomplete="off"><button type="button" class="clear-name" id="clear-name" title="Quitar nombre">✕</button></span>
+    </label>
     <label class="anchor-field">Anclado<input id="prop-anchor" type="checkbox"></label>
     <datalist id="room-names">
       <option value="Bedroom"></option>
@@ -130,20 +145,27 @@
       <option value="Living Room"></option>
       <option value="Sitting Room"></option>
       <option value="Hallway"></option>
+      <option value="Cabinet"></option>
       <option value="Laundry Room"></option>
     </datalist>
-    <label>Width
+    <label class="room-only">Width
       <span class="pair"><input id="w-ft" type="number" min="0" step="1"><input id="w-in" type="number" min="0" max="11" step="1"></span>
     </label>
-    <label>Length
+    <label class="room-only">Length
       <span class="pair"><input id="l-ft" type="number" min="0" step="1"><input id="l-in" type="number" min="0" max="11" step="1"></span>
     </label>
-    <label>Ceiling
+    <label class="room-only">Ceiling
       <span class="pair"><input id="h-ft" type="number" min="0" step="1"><input id="h-in" type="number" min="0" max="11" step="1"></span>
     </label>
-    <label>Incluir en estimado<input id="prop-inc" type="checkbox"></label>
-    <div class="takeoff" id="takeoff"></div>
+    <label class="room-only">Incluir en estimado<input id="prop-inc" type="checkbox"></label>
+    <div class="takeoff room-only" id="takeoff"></div>
   </form>
+  <div class="context" id="context" hidden>
+    <button type="button" data-act="rename">Renombrar</button>
+    <button type="button" data-act="clear">Quitar nombre</button>
+    <button type="button" data-act="anchor">Anclar</button>
+    <button type="button" class="danger" data-act="delete">Borrar</button>
+  </div>
   <div class="stage" id="stage">
     <svg class="viewport" id="viewport">
       <defs>
@@ -354,6 +376,26 @@
 
     function placeHandles() {
       const handles = [];
+      if (selection && selection.type === "fixture") {
+        const item = selectedFixture();
+        if (item) {
+          handles.push(`<rect x="${item.x * PX}" y="${item.y * PX}" width="${item.width_ft * PX}" height="${item.length_ft * PX}" fill="none" stroke="#1f8a4c" stroke-width="1.6" pointer-events="none"/>`);
+        }
+      }
+      if (selection && selection.type === "wall") {
+        const wall = (plan.walls || []).find((item) => item.id === selection.id);
+        if (wall) handles.push(`<line x1="${wall.x1 * PX}" y1="${wall.y1 * PX}" x2="${wall.x2 * PX}" y2="${wall.y2 * PX}" stroke="#b42318" stroke-width="4" pointer-events="none"/>`);
+      }
+      if (selection && selection.type === "opening") {
+        const room = raw(selection.roomId);
+        const op = room && (room.openings || []).find((item) => item.id === selection.id);
+        const edge = room && op && edgesOf(polyOf(room))[op.edge];
+        if (edge) {
+          const a = pointOnEdge(edge, op.offset_ft);
+          const b = pointOnEdge(edge, op.offset_ft + op.width_ft);
+          handles.push(`<line x1="${a.x * PX}" y1="${a.y * PX}" x2="${b.x * PX}" y2="${b.y * PX}" stroke="#b42318" stroke-width="5" pointer-events="none"/>`);
+        }
+      }
       if (selection && selection.type === "room") {
         const room = raw(selection.id);
         if (room) {
@@ -400,11 +442,24 @@
       placeHandles();
       syncBar();
     }
+    function selectedFixture() {
+      if (!selection || selection.type !== "fixture") return null;
+      return plan.fixtures.find((item) => item.id === selection.id) || null;
+    }
     function syncBar() {
       const bar = document.getElementById("props");
       const room = selection && selection.type === "room" ? raw(selection.id) : null;
-      bar.hidden = !room;
-      if (!room) { document.getElementById("takeoff").textContent = ""; return; }
+      const fixture = selectedFixture();
+      bar.hidden = !room && !fixture;
+      document.querySelectorAll(".room-only").forEach((el) => { el.hidden = !room; });
+      if (!room && !fixture) { document.getElementById("takeoff").textContent = ""; return; }
+      if (fixture) {
+        document.getElementById("takeoff").textContent = "";
+        if (bar.contains(document.activeElement)) return;
+        document.getElementById("prop-name").value = fixture.name || "";
+        document.getElementById("prop-anchor").checked = !!fixture.anchored;
+        return;
+      }
       const ready = projectWithTakeoff(plan).rooms.find((item) => item.id === room.id);
       const m = ready && ready.metrics;
       document.getElementById("takeoff").textContent = m
@@ -424,10 +479,20 @@
       document.getElementById("prop-anchor").checked = !!room.anchored;
     }
     function applyProps() {
+      const fixture = selectedFixture();
+      if (fixture) {
+        if (LOCKED) return;
+        remember();
+        fixture.name = document.getElementById("prop-name").value.replace(/\s+/g, " ").trim();
+        fixture.anchored = document.getElementById("prop-anchor").checked;
+        markDirty();
+        paint();
+        return;
+      }
       const room = selection && selection.type === "room" ? raw(selection.id) : null;
       if (!room || LOCKED) return;
       remember();
-      room.name = document.getElementById("prop-name").value || "Room";
+      room.name = document.getElementById("prop-name").value.replace(/\s+/g, " ").trim();
       room.included = document.getElementById("prop-inc").checked;
       room.anchored = document.getElementById("prop-anchor").checked;
       room.height_ft = joinFt(document.getElementById("h-ft").value, document.getElementById("h-in").value) || 8;
@@ -895,11 +960,15 @@
     let renaming = false;
     function beginRename(roomId) {
       const room = raw(roomId);
-      if (!room || LOCKED) return;
-      selection = { type: "room", id: room.id };
+      const fixture = plan.fixtures.find((item) => item.id === roomId);
+      const item = room || fixture;
+      if (!item || LOCKED) return;
+      selection = room ? { type: "room", id: room.id } : { type: "fixture", id: fixture.id };
       syncBar();
       const safe = window.CSS && CSS.escape ? CSS.escape(roomId) : roomId;
-      const anchor = document.querySelector(`[data-label="${safe}"]`);
+      const anchor = document.querySelector(`[data-label="${safe}"]`)
+        || document.querySelector(`[data-fixture="${safe}"]`)
+        || document.querySelector(`[data-room-group="${safe}"]`);
       if (!anchor) return;
       let input = document.getElementById("inline-name");
       if (!input) {
@@ -920,7 +989,7 @@
       const left = Math.max(8, Math.min(box.left - host.left + box.width / 2 - width / 2, host.width - width - 8));
       input.style.left = left + "px";
       input.style.top = Math.max(8, box.top - host.top - 34) + "px";
-      input.value = room.name || "";
+      input.value = item.name || "";
       input.hidden = false;
       renaming = true;
       input.focus();
@@ -937,11 +1006,12 @@
       renaming = false;
       const input = document.getElementById("inline-name");
       const room = selection && selection.type === "room" ? raw(selection.id) : null;
+      const item = room || selectedFixture();
       const name = input ? input.value.replace(/\s+/g, " ").trim() : "";
       if (input) input.hidden = true;
-      if (room && name && name !== room.name) {
+      if (item && name !== (item.name || "")) {
         remember();
-        room.name = name;
+        item.name = name;
         markDirty();
         paint();
       }
@@ -1034,6 +1104,63 @@
       markDirty(); paint();
     });
     document.getElementById("delete").addEventListener("click", removeSelection);
+    document.getElementById("undo").addEventListener("click", () => undo());
+    document.getElementById("clear-name").addEventListener("click", () => {
+      const input = document.getElementById("prop-name");
+      input.value = "";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.focus();
+    });
+    const contextMenu = document.getElementById("context");
+    function hideContext() { contextMenu.hidden = true; }
+    function showContext(x, y, sel) {
+      const named = sel.type === "room" || sel.type === "fixture";
+      contextMenu.querySelector("[data-act=rename]").hidden = !named;
+      contextMenu.querySelector("[data-act=clear]").hidden = !named;
+      const anchorBtn = contextMenu.querySelector("[data-act=anchor]");
+      anchorBtn.hidden = sel.type === "opening";
+      let locked = false;
+      if (sel.type === "room") locked = !!(raw(sel.id) && raw(sel.id).anchored);
+      else if (sel.type === "fixture") locked = !!(plan.fixtures.find((item) => item.id === sel.id) || {}).anchored;
+      else if (sel.type === "wall") locked = !!((plan.walls || []).find((item) => item.id === sel.id) || {}).anchored;
+      anchorBtn.textContent = locked ? "Desanclar" : "Anclar";
+      contextMenu.hidden = false;
+      const width = 180;
+      const height = contextMenu.offsetHeight || 150;
+      contextMenu.style.left = Math.max(8, Math.min(x, window.innerWidth - width - 8)) + "px";
+      contextMenu.style.top = Math.max(8, Math.min(y, window.innerHeight - height - 8)) + "px";
+    }
+    function toggleAnchor(sel) {
+      if (!sel || LOCKED) return;
+      remember();
+      if (sel.type === "room") { const room = raw(sel.id); if (room) room.anchored = !room.anchored; }
+      else if (sel.type === "fixture") { const item = plan.fixtures.find((entry) => entry.id === sel.id); if (item) item.anchored = !item.anchored; }
+      else if (sel.type === "wall") { const wall = (plan.walls || []).find((entry) => entry.id === sel.id); if (wall) wall.anchored = !wall.anchored; }
+      markDirty();
+      paint();
+    }
+    function clearSelectedName(sel) {
+      const item = sel.type === "room" ? raw(sel.id) : plan.fixtures.find((entry) => entry.id === sel.id);
+      if (!item || LOCKED) return;
+      if ((item.name || "") === "") return;
+      remember();
+      item.name = "";
+      markDirty();
+      paint();
+    }
+    contextMenu.addEventListener("click", (ev) => {
+      const act = ev.target.closest("button") && ev.target.closest("button").dataset.act;
+      const sel = selection;
+      hideContext();
+      if (!act || !sel) return;
+      if (act === "rename") beginRename(sel.id);
+      else if (act === "clear") clearSelectedName(sel);
+      else if (act === "anchor") toggleAnchor(sel);
+      else if (act === "delete") removeSelection();
+    });
+    document.addEventListener("pointerdown", (ev) => {
+      if (!contextMenu.hidden && !contextMenu.contains(ev.target)) hideContext();
+    });
     document.getElementById("back").addEventListener("click", () => { location.href = BACK; });
     document.getElementById("save").addEventListener("click", async () => {
       if (LOCKED) return;
@@ -1101,10 +1228,16 @@
       });
     }
     function cancelRoomDrag() {
-      if (!drag || drag.kind !== "move") return;
-      const group = roomGroup(drag.id);
-      if (group) group.removeAttribute("transform");
-      document.getElementById("handles").removeAttribute("transform");
+      if (!drag || (drag.kind !== "move" && drag.kind !== "move-fixture")) return;
+      if (drag.kind === "move") {
+        const group = roomGroup(drag.id);
+        if (group) group.removeAttribute("transform");
+        document.getElementById("handles").removeAttribute("transform");
+      } else {
+        const safe = window.CSS && CSS.escape ? CSS.escape(drag.id) : drag.id;
+        const node = document.querySelector(`[data-fixture="${safe}"]`);
+        if (node) node.removeAttribute("transform");
+      }
       document.getElementById("draft").innerHTML = "";
       drag = null;
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
@@ -1126,6 +1259,21 @@
       document.getElementById("handles").setAttribute("transform", `translate(${adj.dx * PX} ${adj.dy * PX})`);
       document.getElementById("draft").innerHTML = (adj.dots || []).map((p) => `<circle cx="${p.x * PX}" cy="${p.y * PX}" r="5.5" fill="#1f8a4c" stroke="#fff" stroke-width="1.5"/>`).join("");
       showLiveMetrics(raw(drag.id), drag.origin.map((p) => ({ x: p.x + adj.dx, y: p.y + adj.dy })));
+    }
+    function previewFixture(sample) {
+      if (!drag.armed) {
+        const traveled = Math.hypot((sample.x || 0) - drag.sx, (sample.y || 0) - drag.sy);
+        if (traveled < 6) return;
+        const item = plan.fixtures.find((entry) => entry.id === drag.id);
+        if (!item || item.anchored) { cancelRoomDrag(); hint("Anclado. Desmarca Anclado para mover este bloque."); return; }
+        drag.armed = true;
+      }
+      const ft = clientToFt(sample);
+      const dx = ft.x - drag.start.x;
+      const dy = ft.y - drag.start.y;
+      const safe = window.CSS && CSS.escape ? CSS.escape(drag.id) : drag.id;
+      const node = document.querySelector(`[data-fixture="${safe}"]`);
+      if (node) node.setAttribute("transform", `translate(${dx * PX} ${dy * PX})`);
     }
     function previewEdge(sample) {
       const room = raw(drag.roomId);
@@ -1160,6 +1308,7 @@
       if (!sample) return;
       if (drag && drag.kind === "pan") return previewPan(sample);
       if (drag && drag.kind === "move") return previewMove(sample);
+      if (drag && drag.kind === "move-fixture") return previewFixture(sample);
       if (drag && drag.kind === "edge") return previewEdge(sample);
       if (drag && drag.kind === "vertex") return previewVertex(sample);
       if ((drag && drag.kind === "wall") || (tool === "wall" && !drag)) return paintChain(clientToFt(sample), sample);
@@ -1215,12 +1364,12 @@
     }
     function nudgeWall(dx, dy) {
       const wall = (plan.walls || []).find((item) => item.id === selection.id);
-      if (!wall) return;
+      if (!wall || wall.anchored) return;
       wall.x1 += dx; wall.y1 += dy; wall.x2 += dx; wall.y2 += dy;
     }
     function nudgeFixture(dx, dy) {
       const item = plan.fixtures.find((entry) => entry.id === selection.id);
-      if (!item) return;
+      if (!item || item.anchored) return;
       item.x += dx;
       item.y += dy;
     }
@@ -1260,8 +1409,18 @@
         nudgeRoom(room, dx, dy);
       }
       else if (selection.type === "opening") { remember(); nudgeOpening(dx, dy); }
-      else if (selection.type === "wall") { remember(); nudgeWall(dx, dy); }
-      else if (selection.type === "fixture") { remember(); nudgeFixture(dx, dy); }
+      else if (selection.type === "wall") {
+        const wall = (plan.walls || []).find((item) => item.id === selection.id);
+        if (wall && wall.anchored) { hint("Anclado. Desancla esta pared para moverla."); return; }
+        remember();
+        nudgeWall(dx, dy);
+      }
+      else if (selection.type === "fixture") {
+        const item = plan.fixtures.find((entry) => entry.id === selection.id);
+        if (item && item.anchored) { hint("Anclado. Desancla este bloque para moverlo."); return; }
+        remember();
+        nudgeFixture(dx, dy);
+      }
       markDirty();
       paint();
     });
@@ -1339,13 +1498,28 @@
         return;
       }
       const hitRoom = roomAt(ft);
+      const openingHit = ev.target.closest && ev.target.closest("[data-opening]");
       const fixture = ev.target.closest && ev.target.closest("[data-fixture]");
       const wallHit = ev.target.closest && ev.target.closest("[data-wall]");
-      if (wallHit) { selection = { type: "wall", id: wallHit.dataset.wall }; paint(); return; }
-      if (fixture) { selection = { type: "fixture", id: fixture.dataset.fixture }; paint(); return; }
+      if (tool === "select" && openingHit) {
+        selection = { type: "opening", id: openingHit.dataset.opening, roomId: openingHit.dataset.room };
+        paint();
+        return;
+      }
+      if (wallHit && tool === "select") { selection = { type: "wall", id: wallHit.dataset.wall }; paint(); return; }
+      if (fixture && tool === "select") {
+        const item = plan.fixtures.find((entry) => entry.id === fixture.dataset.fixture);
+        selection = { type: "fixture", id: fixture.dataset.fixture };
+        paint();
+        if (!LOCKED && ev.detail < 2 && item && !item.anchored) {
+          drag = { kind: "move-fixture", id: item.id, origin: { x: item.x, y: item.y }, start: ft, sx: ev.clientX, sy: ev.clientY, armed: false };
+        } else if (item && item.anchored) hint("Anclado. Desancla este bloque para moverlo.");
+        return;
+      }
       const nameHit = ev.target.closest && ev.target.closest("[data-label]");
       if (nameHit && tool === "select") {
-        selection = { type: "room", id: nameHit.dataset.label };
+        const id = nameHit.dataset.label;
+        selection = plan.fixtures.some((entry) => entry.id === id) ? { type: "fixture", id } : { type: "room", id };
         paint();
         return;
       }
@@ -1369,6 +1543,26 @@
         if (!left && !(drag.kind === "pan" && middle)) return;
       }
       queuePointer({ x: ev.clientX, y: ev.clientY, alt: ev.altKey, shift: ev.shiftKey, buttons: ev.buttons });
+    });
+    svg.addEventListener("contextmenu", (ev) => {
+      const ft = clientToFt(ev);
+      const openingHit = ev.target.closest && ev.target.closest("[data-opening]");
+      const fixture = ev.target.closest && ev.target.closest("[data-fixture]");
+      const wallHit = ev.target.closest && ev.target.closest("[data-wall]");
+      const label = ev.target.closest && ev.target.closest("[data-label]");
+      let sel = null;
+      if (openingHit) sel = { type: "opening", id: openingHit.dataset.opening, roomId: openingHit.dataset.room };
+      else if (fixture) sel = { type: "fixture", id: fixture.dataset.fixture };
+      else if (wallHit) sel = { type: "wall", id: wallHit.dataset.wall };
+      else if (label) {
+        const id = label.dataset.label;
+        sel = plan.fixtures.some((entry) => entry.id === id) ? { type: "fixture", id } : { type: "room", id };
+      } else if (roomAt(ft)) sel = { type: "room", id: roomAt(ft) };
+      if (!sel) { hideContext(); return; }
+      ev.preventDefault();
+      selection = sel;
+      paint();
+      showContext(ev.clientX, ev.clientY, sel);
     });
     svg.addEventListener("dblclick", (ev) => {
       cancelRoomDrag();
@@ -1396,6 +1590,27 @@
         return;
       }
       if (drag.kind === "pan") { drag = null; return; }
+      if (drag.kind === "move-fixture") {
+        if (!drag.armed) {
+          const traveled = Math.hypot((ev.clientX || 0) - drag.sx, (ev.clientY || 0) - drag.sy);
+          if (traveled >= 6) drag.armed = true;
+        }
+        if (!drag.armed || ev.detail > 1) { cancelRoomDrag(); return; }
+        const ft = clientToFt(sample);
+        const item = plan.fixtures.find((entry) => entry.id === drag.id);
+        const dx = ft.x - drag.start.x;
+        const dy = ft.y - drag.start.y;
+        const moved = item && !item.anchored && (Math.abs(dx) > 1e-6 || Math.abs(dy) > 1e-6);
+        if (moved) {
+          remember();
+          item.x = drag.origin.x + dx;
+          item.y = drag.origin.y + dy;
+          markDirty();
+        }
+        drag = null;
+        if (moved) paint();
+        return;
+      }
       if (drag.kind === "move") {
         if (!drag.armed) {
           const traveled = Math.hypot((ev.clientX || 0) - drag.sx, (ev.clientY || 0) - drag.sy);
@@ -1436,6 +1651,9 @@
           plan.fixtures.push(item);
           selection = { type: "fixture", id: item.id };
           markDirty();
+          drag = null;
+          setTool("select");
+          return;
         } else addRect(rect.x, rect.y, rect.w, rect.h, "Area", true);
       }
       drag = null;
