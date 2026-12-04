@@ -54,6 +54,7 @@ export function quantityFromSource(metrics, source, fallback) {
   if (key === "sf_floor" || key === "sf") return metrics.sf_floor;
   if (key === "sf_ceiling") return metrics.sf_ceiling;
   if (key === "sf_walls") return metrics.sf_walls;
+  if (key === "sf_walls_and_ceiling") return metrics.sf_walls_and_ceiling;
   if (key === "lf_floor_perimeter" || key === "lf") return metrics.lf_floor_perimeter;
   if (key === "lf_ceil_perimeter") return metrics.lf_ceil_perimeter;
   return Number(fallback) || 0;

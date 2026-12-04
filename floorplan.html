@@ -83,9 +83,22 @@
     .work-split { flex: 1; min-height: 0; display: flex; min-width: 0; }
     .room-tree, .side-panel { width: 280px; flex: 0 0 280px; overflow: auto; background: #f7fafc; border-right: 1px solid #d5dee6; }
     .tree-level { margin: 0; padding: 10px 12px 4px; font-size: 11px; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; color: #5d6b78; }
+    .tree-row { display: flex; align-items: stretch; }
+    .tree-row.on { background: #e7f1fb; }
     .tree-room, .cat-hit, .line-del { width: 100%; text-align: left; }
-    .tree-room { display: flex; justify-content: space-between; gap: 8px; border-radius: 0; padding: 8px 12px; background: transparent; }
-    .tree-room.on { background: #e7f1fb; }
+    .tree-room { display: flex; justify-content: space-between; gap: 8px; border-radius: 0; padding: 8px 12px; background: transparent; flex: 1; }
+    .room-gear { width: 34px; flex: 0 0 34px; background: transparent; color: #1c4d7a; font-size: 15px; }
+    .room-vars { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: rgba(13, 39, 68, .35); }
+    .room-vars-card { width: min(420px, 92vw); background: #fff; border-radius: 10px; padding: 16px 18px 18px; box-shadow: 0 16px 40px rgba(0, 0, 0, .22); }
+    .room-vars-card header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .room-vars-card h2 { margin: 0; font-size: 18px; }
+    .room-vars-card header button { width: auto; background: transparent; color: #526170; font-size: 16px; }
+    .room-vars-name { margin: 8px 0 0; font-weight: 700; }
+    .room-vars-size { margin: 2px 0 0; color: #5d6b78; font-size: 12px; }
+    .room-vars table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    .room-vars td { padding: 8px 0; border-top: 1px solid #e1e8ef; }
+    .room-vars td:last-child { text-align: right; font-weight: 700; }
+    .room-vars-note { margin: 8px 0 0; color: #5d6b78; font-size: 11px; }
     .tree-room small, .tree-empty, .cat-meta { color: #5d6b78; font-size: 11px; }
     .side-panel { width: min(460px, 46vw); flex: 0 1 420px; padding: 12px; }
     .side-panel h2 { margin: 0 0 8px; font-size: 16px; }
@@ -245,6 +258,24 @@
     <button type="button" data-act="anchor">Anclar</button>
     <button type="button" class="danger" data-act="delete">Borrar</button>
   </div>
+  <div class="room-vars" id="room-vars" hidden>
+    <div class="room-vars-card" role="dialog" aria-labelledby="room-vars-title">
+      <header>
+        <h2 id="room-vars-title">Room Variables</h2>
+        <button type="button" id="room-vars-close" title="Close">✕</button>
+      </header>
+      <p class="room-vars-name" id="room-vars-name"></p>
+      <p class="room-vars-size" id="room-vars-size"></p>
+      <table>
+        <tr><td>Floor</td><td id="rv-floor"></td></tr>
+        <tr><td>Ceiling</td><td id="rv-ceiling"></td></tr>
+        <tr><td>Perimeter</td><td id="rv-perim"></td></tr>
+        <tr><td>Walls</td><td id="rv-walls"></td></tr>
+        <tr><td>Walls + Ceiling</td><td id="rv-both"></td></tr>
+      </table>
+      <p class="room-vars-note" id="room-vars-note"></p>
+    </div>
+  </div>
   <div class="work-split">
     <section id="panel-client" class="side-panel" hidden>
       <h2>Client / Claim Info</h2>
@@ -306,7 +337,7 @@
   </div>
   <script id="boot" type="application/json">{{ sketch|tojson }}</script>
   <script type="module">
-    import { PLAN_PX, edgesOf, formatFtIn, pointOnEdge, polygonArea, projectWithTakeoff, rectanglePoints, renderPlanInner, renderRoomMarkup } from "/floorplan-engine/index.js";
+    import { PLAN_PX, edgesOf, formatFtIn, pointOnEdge, polygonArea, projectWithTakeoff, rectanglePoints, renderPlanInner, renderRoomPieces } from "/floorplan-engine/index.js";
 
     const DOC = {{ doc_id|tojson }};
     const BACK = {{ volver|tojson }};
@@ -550,14 +581,24 @@
       if (tool === "wall" && chain.length) paintChain(null);
       if (typeof refreshWorkspace === "function") refreshWorkspace();
     }
-    function roomGroup(id) {
+    function roomNode(id, attr) {
       const safe = window.CSS && CSS.escape ? CSS.escape(id) : String(id).replace(/"/g, "");
-      return document.querySelector(`[data-room-group="${safe}"]`);
+      return document.querySelector(`[${attr}="${safe}"]`);
     }
+    function roomGroup(id) { return roomNode(id, "data-room-group"); }
+    function roomFloor(id) { return roomNode(id, "data-room-floor"); }
     function refreshRoom(id) {
-      const group = roomGroup(id);
-      if (!group) { paint(); return; }
-      group.innerHTML = renderRoomMarkup(plan, id);
+      const ids = new Set([id]);
+      plan.rooms.forEach((other) => { if (other.id !== id && touchesRoom(raw(id), other)) ids.add(other.id); });
+      let missing = false;
+      ids.forEach((roomId) => {
+        const pieces = renderRoomPieces(plan, roomId);
+        const floor = roomFloor(roomId);
+        const group = roomGroup(roomId);
+        if (!pieces || !floor || !group) missing = true;
+        else { floor.innerHTML = pieces.fill; group.innerHTML = pieces.body; }
+      });
+      if (missing) { paint(); return; }
       placeHandles();
       syncBar();
     }
@@ -1038,6 +1079,7 @@
     function snapMove(roomId, origin, dx, dy, free, reachPx) {
       if (free) return { dx, dy, dots: [] };
       const reach = pxToFt(reachPx || 8);
+      const thick = wallThickFt();
       const moved = origin.map((p) => ({ x: p.x + dx, y: p.y + dy }));
       const edges = edgesOf(moved);
       let bestX = null;
@@ -1048,19 +1090,31 @@
           edges.forEach((edge) => {
             if (Math.abs(edge.ux * otherEdge.ux + edge.uy * otherEdge.uy) < 0.96) return;
             if (!rangesOverlap(edge, otherEdge)) return;
+            const facing = edge.nx * otherEdge.nx + edge.ny * otherEdge.ny < -0.9;
             const sep = (edge.a.x - otherEdge.a.x) * edge.nx + (edge.a.y - otherEdge.a.y) * edge.ny;
-            if (Math.abs(sep) > reach) return;
-            const abs = Math.abs(sep);
-            const pull = { abs, sdx: -sep * edge.nx, sdy: -sep * edge.ny, dot: pointOnEdge(edge, edge.length / 2) };
-            if (Math.abs(edge.nx) >= Math.abs(edge.ny)) {
-              if (!bestX || abs < bestX.abs) bestX = pull;
-            } else if (!bestY || abs < bestY.abs) bestY = pull;
+            const desired = facing ? -thick : 0;
+            const delta = desired - sep;
+            const limit = facing ? Math.max(reach, thick + pxToFt(8)) : reach;
+            if (Math.abs(delta) > limit) return;
+            const vertical = Math.abs(edge.nx) >= Math.abs(edge.ny);
+            const pull = {
+              abs: Math.abs(delta),
+              sdx: delta * edge.nx,
+              sdy: delta * edge.ny,
+              dot: pointOnEdge(edge, edge.length / 2),
+              guide: vertical ? edge.a.x + delta * edge.nx : edge.a.y + delta * edge.ny
+            };
+            if (vertical) {
+              if (!bestX || pull.abs < bestX.abs) bestX = pull;
+            } else if (!bestY || pull.abs < bestY.abs) bestY = pull;
           });
         });
       });
       const dots = [];
-      if (bestX) { dx += bestX.sdx; dy += bestX.sdy; dots.push({ x: bestX.dot.x + bestX.sdx, y: bestX.dot.y + bestX.sdy }); }
-      if (bestY) { dx += bestY.sdx; dy += bestY.sdy; dots.push({ x: bestY.dot.x + bestY.sdx, y: bestY.dot.y + bestY.sdy }); }
+      let guideX = null;
+      let guideY = null;
+      if (bestX) { dx += bestX.sdx; dy += bestX.sdy; dots.push({ x: bestX.dot.x + bestX.sdx, y: bestX.dot.y + bestX.sdy }); guideX = bestX.guide; }
+      if (bestY) { dx += bestY.sdx; dy += bestY.sdy; dots.push({ x: bestY.dot.x + bestY.sdx, y: bestY.dot.y + bestY.sdy }); guideY = bestY.guide; }
       if (!bestX && !bestY && snapStep() / pxToFt(1) >= 16) {
         const step = snapStep();
         const gx = Math.round(moved[0].x / step) * step;
@@ -1069,15 +1123,12 @@
         if (Math.abs(gy - moved[0].y) <= reach) dy += gy - moved[0].y;
       }
       const placed = origin.map((p) => ({ x: p.x + dx, y: p.y + dy }));
-      const thick = wallThickFt();
       const probes = placed.slice();
       edgesOf(placed).forEach((edge) => {
         probes.push({ x: edge.a.x + edge.nx * thick, y: edge.a.y + edge.ny * thick });
       });
       const sets = alignmentSets(roomId);
       const guideReach = pxToFt(10);
-      let guideX = null;
-      let guideY = null;
       if (!bestX) {
         let hit = null;
         probes.forEach((p) => {
@@ -1112,15 +1163,38 @@
       if (!edge) return;
       let signed = (ft.x - edge.a.x) * edge.nx + (ft.y - edge.a.y) * edge.ny;
       if (!(mods && mods.alt)) {
+        const thick = wallThickFt();
+        const joinReach = Math.max(pxToFt(10), thick * 0.45);
+        const ax0 = edge.a.x + edge.nx * signed;
+        const ay0 = edge.a.y + edge.ny * signed;
+        const movedEdge = {
+          a: { x: ax0, y: ay0 },
+          b: { x: edge.b.x + edge.nx * signed, y: edge.b.y + edge.ny * signed },
+          ux: edge.ux, uy: edge.uy, nx: edge.nx, ny: edge.ny, length: edge.length
+        };
+        let joinDelta = null;
+        plan.rooms.forEach((other) => {
+          if (other.id === room.id) return;
+          edgesOf(polyOf(other)).forEach((otherEdge) => {
+            if (edge.nx * otherEdge.nx + edge.ny * otherEdge.ny > -0.9) return;
+            if (Math.abs(edge.ux * otherEdge.ux + edge.uy * otherEdge.uy) < 0.96) return;
+            if (!rangesOverlap(movedEdge, otherEdge)) return;
+            const sep = (ax0 - otherEdge.a.x) * edge.nx + (ay0 - otherEdge.a.y) * edge.ny;
+            const delta = -thick - sep;
+            if (Math.abs(delta) > joinReach) return;
+            if (joinDelta == null || Math.abs(delta) < Math.abs(joinDelta)) joinDelta = delta;
+          });
+        });
         const sets = alignmentSets(room.id);
         const guideReach = pxToFt(10);
-        const ax = edge.a.x + edge.nx * signed;
-        const ay = edge.a.y + edge.ny * signed;
-        let stuck = false;
-        if (Math.abs(edge.nx) >= Math.abs(edge.ny) && Math.abs(edge.nx) > 0.2) {
+        const ax = edge.a.x + edge.nx * (signed + (joinDelta || 0));
+        const ay = edge.a.y + edge.ny * (signed + (joinDelta || 0));
+        let stuck = joinDelta != null;
+        if (joinDelta != null) signed += joinDelta;
+        if (!stuck && Math.abs(edge.nx) >= Math.abs(edge.ny) && Math.abs(edge.nx) > 0.2) {
           const hit = nearestAxis(ax, sets.xs, guideReach);
           if (hit) { signed = (hit.v - edge.a.x) / edge.nx; stuck = true; }
-        } else if (Math.abs(edge.ny) > 0.2) {
+        } else if (!stuck && Math.abs(edge.ny) > 0.2) {
           const hit = nearestAxis(ay, sets.ys, guideReach);
           if (hit) { signed = (hit.v - edge.a.y) / edge.ny; stuck = true; }
         }
@@ -1453,16 +1527,21 @@
       const grid = Math.round(v / step) * step;
       return Math.abs(grid - v) <= reach ? grid : v;
     }
-    function sharesWall(room) {
+    function wallPair(edge, otherEdge) {
+      if (Math.abs(edge.ux * otherEdge.ux + edge.uy * otherEdge.uy) < 0.96) return false;
+      if (!rangesOverlap(edge, otherEdge)) return false;
+      const along = (edge.a.x - otherEdge.a.x) * edge.nx + (edge.a.y - otherEdge.a.y) * edge.ny;
+      if (Math.abs(along) <= 0.08) return true;
+      const facing = edge.nx * otherEdge.nx + edge.ny * otherEdge.ny < -0.9;
+      return facing && Math.abs(along + wallThickFt()) <= 0.12;
+    }
+    function touchesRoom(room, other) {
+      if (!room || !other || room.id === other.id) return false;
       const edges = edgesOf(polyOf(room));
-      return plan.rooms.some((other) => {
-        if (other.id === room.id) return false;
-        return edgesOf(polyOf(other)).some((otherEdge) => edges.some((edge) => {
-          if (Math.abs(edge.ux * otherEdge.ux + edge.uy * otherEdge.uy) < 0.96) return false;
-          const sep = Math.abs((edge.a.x - otherEdge.a.x) * edge.nx + (edge.a.y - otherEdge.a.y) * edge.ny);
-          return sep <= 0.08 && rangesOverlap(edge, otherEdge);
-        }));
-      });
+      return edgesOf(polyOf(other)).some((otherEdge) => edges.some((edge) => wallPair(edge, otherEdge)));
+    }
+    function sharesWall(room) {
+      return plan.rooms.some((other) => touchesRoom(room, other));
     }
     function lockShared(room) {
       if (!room || !sharesWall(room)) return;
@@ -1475,7 +1554,9 @@
       if (!drag || (drag.kind !== "move" && drag.kind !== "move-fixture")) return;
       if (drag.kind === "move") {
         const group = roomGroup(drag.id);
+        const floor = roomFloor(drag.id);
         if (group) group.removeAttribute("transform");
+        if (floor) floor.removeAttribute("transform");
         document.getElementById("handles").removeAttribute("transform");
       } else {
         const safe = window.CSS && CSS.escape ? CSS.escape(drag.id) : drag.id;
@@ -1499,7 +1580,10 @@
       const adj = snapMove(drag.id, drag.origin, ft.x - drag.start.x, ft.y - drag.start.y, sample.alt);
       drag.adj = adj;
       const group = roomGroup(drag.id);
-      if (group) group.setAttribute("transform", `translate(${adj.dx * PX} ${adj.dy * PX})`);
+      const floor = roomFloor(drag.id);
+      const shift = `translate(${adj.dx * PX} ${adj.dy * PX})`;
+      if (group) group.setAttribute("transform", shift);
+      if (floor) floor.setAttribute("transform", shift);
       document.getElementById("handles").setAttribute("transform", `translate(${adj.dx * PX} ${adj.dy * PX})`);
       document.getElementById("draft").innerHTML = (adj.dots || []).map((p) => `<circle cx="${p.x * PX}" cy="${p.y * PX}" r="5.5" fill="#1f8a4c" stroke="#fff" stroke-width="1.5"/>`).join("") + guideMarkup({ x: adj.guideX, y: adj.guideY });
       showLiveMetrics(raw(drag.id), drag.origin.map((p) => ({ x: p.x + adj.dx, y: p.y + adj.dy })));
@@ -1638,7 +1722,13 @@
         undo();
         return;
       }
-      if (ev.key === "Escape") { ev.preventDefault(); stopDrawing(); return; }
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        const vars = document.getElementById("room-vars");
+        if (vars && !vars.hidden) { vars.hidden = true; return; }
+        stopDrawing();
+        return;
+      }
       if (typingTarget()) return;
       if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); removeSelection(); return; }
       const dir = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[ev.key];
@@ -1797,6 +1887,7 @@
       }
       queuePointer({ x: ev.clientX, y: ev.clientY, alt: ev.altKey, shift: ev.shiftKey, buttons: ev.buttons });
     });
+    let roomMenuTap = { id: "", at: 0 };
     svg.addEventListener("contextmenu", (ev) => {
       const ft = clientToFt(ev);
       const openingHit = ev.target.closest && ev.target.closest("[data-opening]");
@@ -1813,6 +1904,12 @@
       } else if (roomAt(ft)) sel = { type: "room", id: roomAt(ft) };
       if (!sel) { hideContext(); return; }
       ev.preventDefault();
+      if (sel.type === "room" && roomMenuTap.id === sel.id && Date.now() - roomMenuTap.at < 500) {
+        roomMenuTap = { id: "", at: 0 };
+        openRoomVariables(sel.id);
+        return;
+      }
+      if (sel.type === "room") roomMenuTap = { id: sel.id, at: Date.now() };
       selection = sel;
       paint();
       showContext(ev.clientX, ev.clientY, sel);
@@ -1938,11 +2035,21 @@
       if (u === "SF") return "sf_floor";
       return "";
     }
+    function itemText(item) {
+      return [item && item.descripcion, item && item.desc, item && item.nombre, item && item.categoria, item && item.category, item && item.grupo]
+        .filter(Boolean).join(" ").toLowerCase();
+    }
+    function measureKeyForItem(item, unit) {
+      const text = itemText(item);
+      if (/baseboard|shoe\s*mold|shoe\s*mould|base\s*shoe|quarter\s*round|z[oó]calo/.test(text)) return "lf_floor_perimeter";
+      if (/floor\s*prep|\bcarpet\b|\btile\b|\blvp\b|vinyl\s*plank|luxury\s*vinyl|\bflooring\b|hardwood|laminate|piso|alfombra|baldosa/.test(text)) return "sf_floor";
+      if (/\bpaint\b|painting|\btexture\b|drywall|sheetrock|insulation|insulat|pintura|textura|aislamiento/.test(text)) return "sf_walls_and_ceiling";
+      return measureFor(unit);
+    }
     function measuredQty(room, key) {
-      if (!room || !key) return null;
-      if (key === "sf_floor") return round2(room.metrics.sf_floor);
-      if (key === "lf_floor_perimeter") return round2(room.metrics.lf_floor_perimeter);
-      return null;
+      if (!room || !room.metrics || !key) return null;
+      const value = room.metrics[key];
+      return value == null ? null : round2(value);
     }
     function syncQuantities() {
       const ready = projectWithTakeoff(plan);
@@ -2032,9 +2139,10 @@
         const count = area && area.rows ? area.rows.length : 0;
         const meta = room.included === false ? "Plan only" : room.metrics.sf_floor.toFixed(2) + " SF";
         const label = room.name || "Untitled";
-        return `<button type="button" class="tree-room${on}" data-room="${room.id}"><span>${label}</span><small>${meta} · ${count}</small></button>`;
+        return `<div class="tree-row${on}"><button type="button" class="tree-room" data-room="${room.id}"><span>${label}</span><small>${meta} · ${count}</small></button><button type="button" class="room-gear" data-vars="${room.id}" title="Room Variables">⚙</button></div>`;
       }).join("");
       tree.innerHTML = `<p class="tree-level">${plan.level || "Main Level"}</p>` + (rooms || `<p class="tree-empty">No rooms yet.</p>`);
+      fillRoomVariables();
       if (document.body.classList.contains("mode-items")) renderItems();
     }
     const ITEM_UNITS = ["SF", "LF", "EA", "SY", "SQ", "HR"];
@@ -2080,7 +2188,7 @@
       title.textContent = room.name || "Untitled";
       hint.textContent = room.included === false
         ? "This room is plan only. Quantities stay as entered."
-        : room.metrics.sf_floor.toFixed(2) + " SF floor · " + room.metrics.lf_floor_perimeter.toFixed(2) + " LF perimeter";
+        : room.metrics.sf_floor.toFixed(2) + " SF floor · " + room.metrics.lf_floor_perimeter.toFixed(2) + " LF perimeter · " + room.metrics.sf_walls_and_ceiling.toFixed(2) + " SF walls + ceiling";
       const area = areaFor(room.id, room.name || "");
       if (!area.rows.length) {
         lines.innerHTML = `<p class="tree-empty">No items in this room yet.</p>`;
@@ -2129,11 +2237,12 @@
     function agregarPartida(item) {
       const room = selection && selection.type === "room" ? projectWithTakeoff(plan).rooms.find((entry) => entry.id === selection.id) : null;
       if (!room) { toast("Select a room first.", false); return; }
-      const unit = String(item.unidad || item.unit || "EA").toUpperCase();
-      const key = room.included === false ? "" : measureFor(unit);
+      let unit = String(item.unidad || item.unit || "EA").toUpperCase();
+      if (unit === "FT") unit = "LF";
+      const key = room.included === false ? "" : measureKeyForItem(item, unit);
       let qty = 1;
-      if (key === "sf_floor") qty = room.metrics.sf_floor;
-      if (key === "lf_floor_perimeter") qty = room.metrics.lf_floor_perimeter;
+      if (key.indexOf("sf_") === 0) { qty = room.metrics[key]; unit = "SF"; }
+      if (key.indexOf("lf_") === 0) { qty = room.metrics[key]; unit = "LF"; }
       const price = Number(item.precio_zona != null ? item.precio_zona : item.precio_unitario || item.precio_base || 0) || 0;
       const desc = item.descripcion || item.desc || item.nombre || "";
       const code = String(item.codigo || item.code || "").trim();
@@ -2224,7 +2333,43 @@
       toast("PDF downloaded.");
     }
     document.querySelectorAll(".rail-tabs button").forEach((btn) => btn.addEventListener("click", () => showPanel(btn.dataset.panel)));
+    function openRoomVariables(roomId) {
+      const room = raw(roomId);
+      if (!room) return;
+      selection = { type: "room", id: room.id };
+      hideContext();
+      document.getElementById("room-vars").hidden = false;
+      paint();
+    }
+    function fillRoomVariables() {
+      const modal = document.getElementById("room-vars");
+      if (!modal || modal.hidden) return;
+      const room = selection && selection.type === "room"
+        ? projectWithTakeoff(plan).rooms.find((item) => item.id === selection.id)
+        : null;
+      if (!room) { modal.hidden = true; return; }
+      const m = room.metrics;
+      const live = raw(room.id);
+      const box = bounds(polyOf(live || room));
+      document.getElementById("room-vars-name").textContent = room.name || "Untitled";
+      document.getElementById("room-vars-size").textContent = formatFtIn(box.w) + " × " + formatFtIn(box.h) + " · Ceiling " + formatFtIn(room.height_ft || 8);
+      document.getElementById("rv-floor").textContent = m.sf_floor.toFixed(2) + " SF";
+      document.getElementById("rv-ceiling").textContent = m.sf_ceiling.toFixed(2) + " SF";
+      document.getElementById("rv-perim").textContent = m.lf_ceil_perimeter.toFixed(2) + " LF";
+      document.getElementById("rv-walls").textContent = m.sf_walls.toFixed(2) + " SF";
+      document.getElementById("rv-both").textContent = m.sf_walls_and_ceiling.toFixed(2) + " SF";
+      const floorPeri = m.lf_floor_perimeter.toFixed(2);
+      document.getElementById("room-vars-note").textContent = floorPeri === m.lf_ceil_perimeter.toFixed(2)
+        ? "Paint, texture, drywall, and insulation use Walls + Ceiling. Flooring uses Floor. Baseboard uses this perimeter."
+        : "Floor perimeter (baseboard): " + floorPeri + " LF. Doors and missing walls are removed. Paint, texture, drywall, and insulation use Walls + Ceiling.";
+    }
+    document.getElementById("room-vars-close").addEventListener("click", () => { document.getElementById("room-vars").hidden = true; });
+    document.getElementById("room-vars").addEventListener("pointerdown", (ev) => {
+      if (ev.target.id === "room-vars") document.getElementById("room-vars").hidden = true;
+    });
     document.getElementById("room-tree").addEventListener("click", (ev) => {
+      const gear = ev.target.closest("[data-vars]");
+      if (gear) { openRoomVariables(gear.dataset.vars); return; }
       const btn = ev.target.closest("[data-room]");
       if (!btn) return;
       selectRoom(btn.dataset.room);

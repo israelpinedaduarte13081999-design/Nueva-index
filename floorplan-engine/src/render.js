@@ -55,27 +55,38 @@ function lineIntersect(p, d, q, e) {
   return { x: p.x + d.x * t, y: p.y + d.y * t };
 }
 
-function edgesCoincide(a, b) {
-  const parallel = Math.abs(a.ux * b.uy - a.uy * b.ux);
-  if (parallel > 0.08) return false;
-  const vx = b.a.x - a.a.x;
-  const vy = b.a.y - a.a.y;
-  if (Math.abs(vx * a.nx + vy * a.ny) > 0.2) return false;
-  const tA = vx * a.ux + vy * a.uy;
-  const tB = (b.b.x - a.a.x) * a.ux + (b.b.y - a.a.y) * a.uy;
-  const overlap = Math.min(Math.max(tA, tB), a.length) - Math.max(Math.min(tA, tB), 0);
-  return overlap > 0.35;
+function overlapAlong(edge, other) {
+  const tA = (other.a.x - edge.a.x) * edge.ux + (other.a.y - edge.a.y) * edge.uy;
+  const tB = (other.b.x - edge.a.x) * edge.ux + (other.b.y - edge.a.y) * edge.uy;
+  return Math.min(Math.max(tA, tB), edge.length) - Math.max(Math.min(tA, tB), 0);
+}
+
+function facingGap(edge, other, thickFt) {
+  if (Math.abs(edge.ux * other.uy - edge.uy * other.ux) > 0.08) return null;
+  if (edge.nx * other.nx + edge.ny * other.ny > -0.85) return null;
+  const gap = (other.a.x - edge.a.x) * edge.nx + (other.a.y - edge.a.y) * edge.ny;
+  if (gap < -0.05 || gap > thickFt + 0.18) return null;
+  if (overlapAlong(edge, other) <= 0.35) return null;
+  return gap;
 }
 
 function annotateEdges(project, room) {
+  const thickFt = wallPx(project) / PX;
   const edges = edgesOf(room.points);
   edges.forEach((edge) => {
-    const partners = project.rooms.filter((other) => {
-      if (other.id === room.id) return false;
-      return edgesOf(other.points).some((oe) => edgesCoincide(edge, oe));
+    const hits = [];
+    project.rooms.forEach((other) => {
+      if (other.id === room.id) return;
+      let gap = null;
+      edgesOf(other.points).forEach((oe) => {
+        const found = facingGap(edge, oe, thickFt);
+        if (found != null && (gap == null || found < gap)) gap = found;
+      });
+      if (gap != null) hits.push({ id: other.id, gap });
     });
-    edge.shared = partners.length > 0;
-    edge.owned = partners.every((other) => String(other.id) >= String(room.id));
+    edge.shared = hits.some((hit) => hit.gap <= 0.2);
+    edge.abutted = !edge.shared && hits.length > 0;
+    edge.owned = hits.every((hit) => String(hit.id) >= String(room.id));
   });
   return edges;
 }
@@ -128,10 +139,14 @@ export function renderRoomCropSVG(projectInput, roomId) {
 /** Full connected plan, including rooms flagged included:false. */
 export function renderFullPlanSVG(projectInput) {
   const project = normalizeProject(projectInput);
-  const parts = [];
+  const floors = [];
+  const bodies = [];
   project.rooms.forEach((room) => {
-    parts.push(drawRoom(project, room, { dimensions: true, label: true, muted: !room.included, plan: true }));
+    const built = buildRoom(project, room, { dimensions: true, label: true, muted: !room.included, plan: true });
+    floors.push(built.fill);
+    bodies.push(built.body);
   });
+  const parts = [floors.join(""), bodies.join("")];
   project.fixtures.forEach((fixture) => parts.push(drawFixture(fixture)));
   (project.walls || []).forEach((wall) => parts.push(drawLooseWall(project, wall)));
   const all = [];
@@ -161,14 +176,20 @@ export function projectWithTakeoff(projectInput) {
 }
 
 function drawRoom(project, room, opts) {
+  const built = buildRoom(project, room, opts);
+  return built.fill + built.body;
+}
+
+function buildRoom(project, room, opts) {
   const edges = annotateEdges(project, room);
   const thick = wallPx(project);
   const parts = [];
   const poly = room.points.map((p) => `${n(p.x * PX)},${n(p.y * PX)}`).join(" ");
-  const fill = opts.muted ? "#f3f4f6" : "#ffffff";
-  parts.push(`<polygon data-room="${esc(room.id)}" points="${poly}" fill="${fill}" stroke="none"/>`);
+  const fillColor = opts.muted ? "#f3f4f6" : "#ffffff";
+  const fill = `<polygon data-room="${esc(room.id)}" points="${poly}" fill="${fillColor}" stroke="none"/>`;
+  const skipWall = (edge) => opts.plan && (edge.shared || edge.abutted) && !edge.owned;
   edges.forEach((edge) => {
-    if (opts.plan && edge.shared && !edge.owned) return;
+    if (skipWall(edge)) return;
     parts.push(drawEdge(room, edges, edge, thick, openingsOn(room, edge.index)));
   });
   if (opts.label && String(room.name || "").trim()) {
@@ -202,11 +223,11 @@ function drawRoom(project, room, opts) {
   if (opts.dimensions) {
     edges.forEach((edge) => {
       if (edge.length < 1.4) return;
-      if (opts.plan && edge.shared && !edge.owned) return;
+      if (skipWall(edge)) return;
       parts.push(drawDimension(edge, edge.shared ? thick * 0.5 : thick));
     });
   }
-  return parts.join("");
+  return { fill, body: parts.join("") };
 }
 
 function openingsOn(room, edgeIndex) {
@@ -417,19 +438,28 @@ function drawFixture(fixture) {
   );
 }
 
-export function renderRoomMarkup(projectInput, roomId) {
+export function renderRoomPieces(projectInput, roomId) {
   const project = projectWithTakeoff(projectInput);
   const room = project.rooms.find((item) => item.id === roomId);
-  if (!room) return "";
-  return drawRoom(project, room, { dimensions: true, label: true, muted: !room.included });
+  if (!room) return null;
+  return buildRoom(project, room, { dimensions: true, label: true, muted: !room.included, plan: true });
+}
+
+export function renderRoomMarkup(projectInput, roomId) {
+  const pieces = renderRoomPieces(projectInput, roomId);
+  return pieces ? pieces.fill + pieces.body : "";
 }
 
 export function renderPlanInner(projectInput) {
   const project = normalizeProject(projectInput);
-  const parts = [];
+  const floors = [];
+  const bodies = [];
   project.rooms.forEach((room) => {
-    parts.push(`<g data-room-group="${esc(room.id)}">${drawRoom(project, room, { dimensions: true, label: true, muted: !room.included, plan: true })}</g>`);
+    const built = buildRoom(project, room, { dimensions: true, label: true, muted: !room.included, plan: true });
+    floors.push(`<g data-room-floor="${esc(room.id)}">${built.fill}</g>`);
+    bodies.push(`<g data-room-group="${esc(room.id)}">${built.body}</g>`);
   });
+  const parts = [floors.join(""), bodies.join("")];
   project.fixtures.forEach((fixture) => parts.push(drawFixture(fixture)));
   (project.walls || []).forEach((wall) => parts.push(drawLooseWall(project, wall)));
   const all = [];
