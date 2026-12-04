@@ -334,6 +334,7 @@
     let drag = null;
     let chain = [];
     let snapDots = [];
+    let liveGuides = { x: null, y: null };
     let chainStamp = 0;
     let dirty = false;
     const history = [];
@@ -706,6 +707,89 @@
       hint(m && named ? `${named.name} ${formatFtIn(size)} × ${formatFtIn(size)} · ${m.sf_floor.toFixed(2)} SF · ${m.lf_floor_perimeter.toFixed(2)} LF` : "Room added.");
     }
     function pointDist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+    function wallThickFt() {
+      return Math.max(Number(plan.wall_thickness_ft) || 0, 5 / 12);
+    }
+    function alignmentSets(ignoreId) {
+      const xs = [];
+      const ys = [];
+      const thick = wallThickFt();
+      const push = (x, y) => { xs.push(x); ys.push(y); };
+      plan.rooms.forEach((room) => {
+        if (ignoreId && room.id === ignoreId) return;
+        const pts = polyOf(room);
+        const edges = edgesOf(pts);
+        pts.forEach((p) => push(p.x, p.y));
+        edges.forEach((edge) => {
+          const ox = edge.nx * thick;
+          const oy = edge.ny * thick;
+          push(edge.a.x + ox, edge.a.y + oy);
+          push(edge.b.x + ox, edge.b.y + oy);
+          if (Math.abs(edge.ux) < 0.25) { xs.push(edge.a.x); xs.push(edge.a.x + ox); }
+          if (Math.abs(edge.uy) < 0.25) { ys.push(edge.a.y); ys.push(edge.a.y + oy); }
+        });
+      });
+      (plan.walls || []).forEach((wall) => {
+        push(wall.x1, wall.y1);
+        push(wall.x2, wall.y2);
+        if (Math.abs(wall.x2 - wall.x1) < 0.2) xs.push(wall.x1);
+        if (Math.abs(wall.y2 - wall.y1) < 0.2) ys.push(wall.y1);
+      });
+      return { xs, ys };
+    }
+    function nearestAxis(value, values, reach) {
+      let best = null;
+      values.forEach((item) => {
+        const d = Math.abs(item - value);
+        if (d <= reach && (!best || d < best.d)) best = { v: item, d };
+      });
+      return best;
+    }
+    function snapAxes(p, locks, ignoreId) {
+      const reach = pxToFt(10);
+      const sets = alignmentSets(ignoreId);
+      const bestX = nearestAxis(p.x, sets.xs, reach);
+      const bestY = nearestAxis(p.y, sets.ys, reach);
+      liveGuides = { x: bestX ? bestX.v : null, y: bestY ? bestY.v : null };
+      return {
+        x: bestX && !(locks && locks.x) ? bestX.v : p.x,
+        y: bestY && !(locks && locks.y) ? bestY.v : p.y
+      };
+    }
+    function guideMarkup(guides) {
+      const g = guides || liveGuides;
+      if (!g || (g.x == null && g.y == null)) return "";
+      const x0 = view.x;
+      const y0 = view.y;
+      const x1 = view.x + view.w;
+      const y1 = view.y + view.h;
+      let html = "";
+      if (g.x != null) {
+        const x = g.x * PX;
+        html += `<line x1="${x}" y1="${y0}" x2="${x}" y2="${y1}" stroke="#2f6fed" stroke-width="1.25" stroke-dasharray="7 5" pointer-events="none"/>`;
+      }
+      if (g.y != null) {
+        const y = g.y * PX;
+        html += `<line x1="${x0}" y1="${y}" x2="${x1}" y2="${y}" stroke="#e02424" stroke-width="1.25" stroke-dasharray="7 5" pointer-events="none"/>`;
+      }
+      return html;
+    }
+    function wallRibbon(a, b) {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 0.04) return "";
+      const half = wallThickFt() * PX / 2;
+      const nx = (-dy / len) * half;
+      const ny = (dx / len) * half;
+      const ax = a.x * PX;
+      const ay = a.y * PX;
+      const bx = b.x * PX;
+      const by = b.y * PX;
+      const pts = [[ax + nx, ay + ny], [bx + nx, by + ny], [bx - nx, by - ny], [ax - nx, ay - ny]]
+        .map((p) => p.map((v) => Math.round(v * 100) / 100).join(",")).join(" ");
+      return `<polygon points="${pts}" fill="#ffffff" stroke="#000000" stroke-width="1.5" stroke-linejoin="miter" stroke-miterlimit="2" pointer-events="none"/>`;
+    }
     function magnetAt(ft, reach) {
       let best = null;
       const consider = (p, kind) => {
@@ -735,31 +819,37 @@
       const alt = !!(mods && mods.alt);
       const shift = !!(mods && mods.shift);
       let p = { x: ft.x, y: ft.y };
+      let lockX = false;
+      let lockY = false;
       if (chain.length) {
         const last = chain[chain.length - 1];
         const dx = p.x - last.x;
         const dy = p.y - last.y;
         if (shift) {
-          if (Math.abs(dx) >= Math.abs(dy)) p.y = last.y;
-          else p.x = last.x;
+          if (Math.abs(dx) >= Math.abs(dy)) { p.y = last.y; lockY = true; }
+          else { p.x = last.x; lockX = true; }
         } else if (!alt) {
           const reach = pxToFt(8);
-          if (Math.abs(dy) <= reach && Math.abs(dy) < Math.abs(dx)) p.y = last.y;
-          else if (Math.abs(dx) <= reach) p.x = last.x;
+          if (Math.abs(dy) <= reach && Math.abs(dy) < Math.abs(dx)) { p.y = last.y; lockY = true; }
+          else if (Math.abs(dx) <= reach) { p.x = last.x; lockX = true; }
         }
       }
       if (!alt) {
+        p = snapAxes(p, { x: lockX, y: lockY });
         const magnet = magnetAt(p, pxToFt(10));
-        if (magnet) return { x: magnet.x, y: magnet.y };
+        if (magnet) {
+          p = { x: magnet.x, y: magnet.y };
+          snapAxes(p, { x: true, y: true });
+        }
         if (snapStep() / pxToFt(1) >= 16) {
           const reach = pxToFt(8);
           const step = snapStep();
           const gx = Math.round(p.x / step) * step;
           const gy = Math.round(p.y / step) * step;
-          if (Math.abs(gx - p.x) <= reach) p.x = gx;
-          if (Math.abs(gy - p.y) <= reach) p.y = gy;
+          if (liveGuides.x == null && Math.abs(gx - p.x) <= reach) p.x = gx;
+          if (liveGuides.y == null && Math.abs(gy - p.y) <= reach) p.y = gy;
         }
-      }
+      } else liveGuides = { x: null, y: null };
       return p;
     }
     function paintChain(cursor, mods) {
@@ -767,12 +857,13 @@
       const pts = target ? chain.concat([target]) : chain.slice();
       let html = "";
       if (pts.length >= 2) {
-        html += `<polyline points="${pts.map((p) => `${p.x * PX},${p.y * PX}`).join(" ")}" fill="none" stroke="#2c3a45" stroke-width="1.7"/>`;
+        for (let i = 1; i < pts.length; i += 1) html += wallRibbon(pts[i - 1], pts[i]);
         const a = pts[pts.length - 2];
         const b = pts[pts.length - 1];
         const len = pointDist(a, b);
-        html += `<text x="${((a.x + b.x) / 2) * PX}" y="${((a.y + b.y) / 2) * PX - 8}" text-anchor="middle" font-size="12" fill="#1a1a1a" font-family="Arial,sans-serif">${formatFtIn(len)}</text>`;
+        html += `<text x="${((a.x + b.x) / 2) * PX}" y="${((a.y + b.y) / 2) * PX - 10}" text-anchor="middle" font-size="12" fill="#1a1a1a" font-family="Arial,sans-serif">${formatFtIn(len)}</text>`;
       }
+      html += guideMarkup();
       const dot = target || chain[chain.length - 1];
       if (dot) html += `<circle cx="${dot.x * PX}" cy="${dot.y * PX}" r="5.5" fill="#1f8a4c" stroke="#fff" stroke-width="1.5"/>`;
       document.getElementById("draft").innerHTML = html;
@@ -977,15 +1068,66 @@
         if (Math.abs(gx - moved[0].x) <= reach) dx += gx - moved[0].x;
         if (Math.abs(gy - moved[0].y) <= reach) dy += gy - moved[0].y;
       }
-      return { dx, dy, dots };
+      const placed = origin.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+      const thick = wallThickFt();
+      const probes = placed.slice();
+      edgesOf(placed).forEach((edge) => {
+        probes.push({ x: edge.a.x + edge.nx * thick, y: edge.a.y + edge.ny * thick });
+      });
+      const sets = alignmentSets(roomId);
+      const guideReach = pxToFt(10);
+      let guideX = null;
+      let guideY = null;
+      if (!bestX) {
+        let hit = null;
+        probes.forEach((p) => {
+          const found = nearestAxis(p.x, sets.xs, guideReach);
+          if (found && (!hit || found.d < hit.d)) hit = { d: found.d, v: found.v, from: p.x };
+        });
+        if (hit) { dx += hit.v - hit.from; guideX = hit.v; }
+      }
+      if (!bestY) {
+        const placedY = origin.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+        let hit = null;
+        placedY.forEach((p) => {
+          const found = nearestAxis(p.y, sets.ys, guideReach);
+          if (found && (!hit || found.d < hit.d)) hit = { d: found.d, v: found.v, from: p.y };
+        });
+        edgesOf(placedY).forEach((edge) => {
+          const y = edge.a.y + edge.ny * thick;
+          const found = nearestAxis(y, sets.ys, guideReach);
+          if (found && (!hit || found.d < hit.d)) hit = { d: found.d, v: found.v, from: y };
+        });
+        if (hit) { dy += hit.v - hit.from; guideY = hit.v; }
+      }
+      const finals = origin.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+      finals.forEach((p) => {
+        if (nearestAxis(p.x, sets.xs, 0.08)) guideX = nearestAxis(p.x, sets.xs, 0.08).v;
+        if (nearestAxis(p.y, sets.ys, 0.08)) guideY = nearestAxis(p.y, sets.ys, 0.08).v;
+      });
+      return { dx, dy, dots, guideX, guideY };
     }
     function resizeEdge(room, index, origin, ft, mods) {
       const edge = edgesOf(origin)[index];
       if (!edge) return;
       let signed = (ft.x - edge.a.x) * edge.nx + (ft.y - edge.a.y) * edge.ny;
       if (!(mods && mods.alt)) {
-        const step = mods && mods.shift ? 1 / 12 : 0.5;
-        signed = Math.round(signed / step) * step;
+        const sets = alignmentSets(room.id);
+        const guideReach = pxToFt(10);
+        const ax = edge.a.x + edge.nx * signed;
+        const ay = edge.a.y + edge.ny * signed;
+        let stuck = false;
+        if (Math.abs(edge.nx) >= Math.abs(edge.ny) && Math.abs(edge.nx) > 0.2) {
+          const hit = nearestAxis(ax, sets.xs, guideReach);
+          if (hit) { signed = (hit.v - edge.a.x) / edge.nx; stuck = true; }
+        } else if (Math.abs(edge.ny) > 0.2) {
+          const hit = nearestAxis(ay, sets.ys, guideReach);
+          if (hit) { signed = (hit.v - edge.a.y) / edge.ny; stuck = true; }
+        }
+        if (!stuck) {
+          const step = mods && mods.shift ? 1 / 12 : 0.5;
+          signed = Math.round(signed / step) * step;
+        }
       }
       const delta = signed;
       const pts = origin.map((p) => ({ x: p.x, y: p.y }));
@@ -1359,7 +1501,7 @@
       const group = roomGroup(drag.id);
       if (group) group.setAttribute("transform", `translate(${adj.dx * PX} ${adj.dy * PX})`);
       document.getElementById("handles").setAttribute("transform", `translate(${adj.dx * PX} ${adj.dy * PX})`);
-      document.getElementById("draft").innerHTML = (adj.dots || []).map((p) => `<circle cx="${p.x * PX}" cy="${p.y * PX}" r="5.5" fill="#1f8a4c" stroke="#fff" stroke-width="1.5"/>`).join("");
+      document.getElementById("draft").innerHTML = (adj.dots || []).map((p) => `<circle cx="${p.x * PX}" cy="${p.y * PX}" r="5.5" fill="#1f8a4c" stroke="#fff" stroke-width="1.5"/>`).join("") + guideMarkup({ x: adj.guideX, y: adj.guideY });
       showLiveMetrics(raw(drag.id), drag.origin.map((p) => ({ x: p.x + adj.dx, y: p.y + adj.dy })));
     }
     function previewFixture(sample) {
@@ -1387,7 +1529,16 @@
         const span = Math.abs(edge.nx) >= Math.abs(edge.ny) ? box.w : box.h;
         const mid = pointOnEdge(edge, edge.length / 2);
         const outside = { x: mid.x + edge.nx * 0.9, y: mid.y + edge.ny * 0.9 };
-        document.getElementById("draft").innerHTML = `<text x="${outside.x * PX}" y="${outside.y * PX}" text-anchor="middle" font-size="13" font-weight="700" fill="#16324f" font-family="Arial,sans-serif">${formatFtIn(span)}</text>`;
+        const sets = alignmentSets(room.id);
+        let guideX = null;
+        let guideY = null;
+        [edge.a, edge.b, { x: edge.a.x + edge.nx * wallThickFt(), y: edge.a.y + edge.ny * wallThickFt() }].forEach((p) => {
+          const hx = nearestAxis(p.x, sets.xs, 0.08);
+          const hy = nearestAxis(p.y, sets.ys, 0.08);
+          if (hx) guideX = hx.v;
+          if (hy) guideY = hy.v;
+        });
+        document.getElementById("draft").innerHTML = `<text x="${outside.x * PX}" y="${outside.y * PX}" text-anchor="middle" font-size="13" font-weight="700" fill="#16324f" font-family="Arial,sans-serif">${formatFtIn(span)}</text>` + guideMarkup({ x: guideX, y: guideY });
       }
       markDirty();
     }
