@@ -96,6 +96,21 @@
     .cat-results, .item-lines { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
     .cat-hit, .item-line { display: flex; justify-content: space-between; gap: 8px; align-items: center; background: #fff; border: 1px solid #e1e8ef; border-radius: 6px; padding: 6px 8px; }
     .line-del { width: auto; color: #b42318; }
+    body.mode-items #panel-items { flex: 1 1 560px; width: min(680px, 56vw); max-width: none; }
+    .item-grid { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .item-grid th { text-align: left; font-size: 10px; letter-spacing: .03em; text-transform: uppercase; color: #5d6b78; padding: 2px 4px 6px; }
+    .item-grid td { padding: 4px; vertical-align: top; border-top: 1px solid #e1e8ef; }
+    .item-grid select, .item-grid input, .item-grid textarea { width: 100%; border: 1px solid #c5d0da; border-radius: 4px; padding: 4px 6px; background: #fff; }
+    .item-grid .act { width: 52px; }
+    .item-grid .qty { width: 76px; }
+    .item-grid .unit { width: 68px; }
+    .item-grid .price { width: 92px; }
+    .item-grid .money { width: 78px; white-space: nowrap; font-weight: 700; padding-top: 8px; }
+    .price-wrap { display: flex; align-items: center; gap: 2px; }
+    .price-wrap span { color: #5d6b78; }
+    .item-desc { line-height: 1.3; }
+    .note-btn { width: auto; margin-top: 4px; padding: 0; background: none; color: #1c4d7a; font-size: 11px; }
+    .item-grid textarea { min-height: 52px; margin-top: 4px; resize: vertical; }
     body.mode-client .top, body.mode-client .props, body.mode-client .room-tree, body.mode-client .status,
     body.mode-photos .top, body.mode-photos .props, body.mode-photos .room-tree, body.mode-photos .status { display: none; }
     body.mode-client .stage, body.mode-photos .stage { flex: 0 0 0; width: 0; min-width: 0; overflow: hidden; }
@@ -1769,8 +1784,14 @@
     function measureFor(unit) {
       const u = String(unit || "").toUpperCase();
       if (u === "LF" || u === "FT") return "lf_floor_perimeter";
-      if (u === "SF" || u === "SQ") return "sf_floor";
+      if (u === "SF") return "sf_floor";
       return "";
+    }
+    function measuredQty(room, key) {
+      if (!room || !key) return null;
+      if (key === "sf_floor") return round2(room.metrics.sf_floor);
+      if (key === "lf_floor_perimeter") return round2(room.metrics.lf_floor_perimeter);
+      return null;
     }
     function syncQuantities() {
       const ready = projectWithTakeoff(plan);
@@ -1781,9 +1802,10 @@
         area.title = room.name || "";
         area.titleEn = room.name || "";
         area.rows.forEach((row) => {
-          const key = row.meta && row.meta.measureKey;
-          if (key === "sf_floor") row.qty = round2(room.metrics.sf_floor);
-          if (key === "lf_floor_perimeter") row.qty = round2(room.metrics.lf_floor_perimeter);
+          const meta = row.meta || {};
+          if (meta.qtyManual === "1") return;
+          const next = measuredQty(room, meta.measureKey);
+          if (next != null) row.qty = next;
         });
       });
     }
@@ -1864,11 +1886,40 @@
       tree.innerHTML = `<p class="tree-level">${plan.level || "Main Level"}</p>` + (rooms || `<p class="tree-empty">No rooms yet.</p>`);
       if (document.body.classList.contains("mode-items")) renderItems();
     }
+    const ITEM_UNITS = ["SF", "LF", "EA", "SY", "SQ", "HR"];
+    const ITEM_ACTS = [["&", "&"], ["+", "+"], ["-", "−"], ["M", "M"], ["L", "L"]];
+    const notesOpen = new Set();
+    function lineAmount(row) {
+      return round2((Number(row.qty) || 0) * (Number(row.price) || 0));
+    }
+    function rowActivity(row) {
+      const value = String((row && (row.activity || (row.meta && row.meta.activity))) || "&");
+      return ["&", "+", "-", "M", "L"].includes(value) ? value : "&";
+    }
+    function rowUnit(row) {
+      const unit = String(row.unit || "EA").toUpperCase();
+      return unit === "FT" ? "LF" : unit;
+    }
+    function updateLiveTotals() {
+      document.getElementById("rail-grand").textContent = money(grandTotal().grand);
+      const area = selection && selection.type === "room" ? docAreas.find((item) => String(item.roomId || "") === String(selection.id)) : null;
+      document.querySelectorAll("[data-total]").forEach((cell) => {
+        const row = area && area.rows ? area.rows[Number(cell.dataset.total)] : null;
+        if (row) cell.textContent = money(lineAmount(row));
+      });
+      document.querySelectorAll('[data-field="qty"]').forEach((input) => {
+        if (input === document.activeElement || !area || !area.rows) return;
+        const row = area.rows[Number(input.dataset.i)];
+        if (!row || row.qty === "") return;
+        if (String(input.value) !== String(row.qty)) input.value = row.qty;
+      });
+    }
     function renderItems() {
       const room = selection && selection.type === "room" ? projectWithTakeoff(plan).rooms.find((item) => item.id === selection.id) : null;
       const title = document.getElementById("items-title");
       const hint = document.getElementById("items-hint");
       const lines = document.getElementById("item-lines");
+      if (lines.contains(document.activeElement)) { updateLiveTotals(); return; }
       if (!room) {
         title.textContent = "Estimate Items";
         hint.textContent = "Select a room on the plan or in the list.";
@@ -1880,10 +1931,33 @@
         ? "This room is plan only. Quantities stay as entered."
         : room.metrics.sf_floor.toFixed(2) + " SF floor · " + room.metrics.lf_floor_perimeter.toFixed(2) + " LF perimeter";
       const area = areaFor(room.id, room.name || "");
-      lines.innerHTML = area.rows.map((row, index) => {
-        const code = row.code ? row.code + " · " : "";
-        return `<div class="item-line"><span><b>${code}${row.desc || row.description || ""}</b><small class="cat-meta">${Number(row.qty || 0).toFixed(2)} ${row.unit || ""} · ${money(row.price)}</small></span><button type="button" class="line-del" data-line="${index}">✕</button></div>`;
-      }).join("") || `<p class="tree-empty">No items in this room yet.</p>`;
+      if (!area.rows.length) {
+        lines.innerHTML = `<p class="tree-empty">No items in this room yet.</p>`;
+        return;
+      }
+      const body = area.rows.map((row, index) => {
+        const code = row.code ? `<b>${escAttr(row.code)}</b> ` : "";
+        const desc = escAttr(row.desc || row.description || "");
+        const unit = rowUnit(row);
+        const units = ITEM_UNITS.includes(unit) ? ITEM_UNITS : [unit].concat(ITEM_UNITS);
+        const activity = rowActivity(row);
+        const note = row.note || (row.meta && row.meta.note) || "";
+        const noteKey = room.id + ":" + index;
+        if (String(note).trim() && !notesOpen.has("closed:" + noteKey)) notesOpen.add(noteKey);
+        const open = notesOpen.has(noteKey);
+        const qtyVal = row.qty === "" || row.qty == null ? "" : row.qty;
+        const priceVal = row.price === "" || row.price == null ? "" : row.price;
+        return `<tr>
+          <td class="act"><select data-field="activity" data-i="${index}" title="&amp; Remove and Replace, + Replace, − Remove, M Material only, L Labor only">${ITEM_ACTS.map(([value, label]) => `<option value="${value === "&" ? "&amp;" : value}"${value === activity ? " selected" : ""}>${value === "&" ? "&amp;" : label}</option>`).join("")}</select></td>
+          <td><div class="item-desc">${code}${desc}</div><button type="button" class="note-btn" data-note="${index}">${open ? "Note" : "+ Add Note"}</button>${open ? `<textarea data-field="note" data-i="${index}" placeholder="Continuous wall texture is required...">${escAttr(note)}</textarea>` : ""}</td>
+          <td class="qty"><input data-field="qty" data-i="${index}" type="number" min="0" step="0.01" value="${escAttr(qtyVal)}"></td>
+          <td class="unit"><select data-field="unit" data-i="${index}">${units.map((item) => `<option value="${item}"${item === unit ? " selected" : ""}>${item}</option>`).join("")}</select></td>
+          <td class="price"><div class="price-wrap"><span>$</span><input data-field="price" data-i="${index}" type="number" min="0" step="0.01" value="${escAttr(priceVal)}"></div></td>
+          <td class="money" data-total="${index}">${money(lineAmount(row))}</td>
+          <td><button type="button" class="line-del" data-del="${index}">✕</button></td>
+        </tr>`;
+      }).join("");
+      lines.innerHTML = `<table class="item-grid"><thead><tr><th>Act</th><th>Description</th><th>QTY</th><th>Unit</th><th>Price</th><th>Total</th><th></th></tr></thead><tbody>${body}</tbody></table>`;
     }
     async function buscarCatalogo(q) {
       const box = document.getElementById("cat-results");
@@ -1914,8 +1988,8 @@
       const code = String(item.codigo || item.code || "").trim();
       areaFor(room.id, room.name || "").rows.push({
         code, desc, description: desc, descripcion: desc, descCustom: desc,
-        qty: round2(qty), price: round2(price), unit, tax: 0, action: "install_material",
-        meta: { measureKey: key, descCustom: desc, descManual: "1", codigoBase: code, origenPrecio: "supabase", precioCatalogo: "1" }
+        qty: round2(qty), price: round2(price), unit, tax: 0, activity: "&", action: "install_material", note: "",
+        meta: { measureKey: key, activity: "&", note: "", descCustom: desc, descManual: "1", codigoBase: code, origenPrecio: "supabase", precioCatalogo: "1" }
       });
       markDirty();
       document.getElementById("cat-results").innerHTML = "";
@@ -1925,6 +1999,14 @@
     function snapshotProyecto(modo) {
       readClaim();
       syncQuantities();
+      docAreas.forEach((area) => (area.rows || []).forEach((row) => {
+        const activity = rowActivity(row);
+        row.activity = activity;
+        row.meta = row.meta || {};
+        row.meta.activity = activity;
+        row.note = String(row.note || row.meta.note || "");
+        row.meta.note = row.note;
+      }));
       const total = grandTotal();
       return {
         id: DOC,
@@ -1997,11 +2079,68 @@
       selectRoom(btn.dataset.room);
       if (document.body.classList.contains("mode-items")) renderItems();
     });
+    function selectedArea() {
+      if (!selection || selection.type !== "room") return null;
+      return docAreas.find((item) => String(item.roomId || item.qbHabitacionId || "") === String(selection.id)) || null;
+    }
+    function editItem(index, field, value) {
+      const area = selectedArea();
+      const row = area && area.rows ? area.rows[index] : null;
+      if (!row) return;
+      row.meta = row.meta || {};
+      if (field === "activity") {
+        row.activity = value;
+        row.meta.activity = value;
+      } else if (field === "qty") {
+        row.meta.qtyManual = "1";
+        row.qty = value === "" ? "" : round2(value);
+      } else if (field === "price") {
+        row.meta.priceManual = "1";
+        row.price = value === "" ? "" : round2(value);
+      } else if (field === "note") {
+        row.note = value;
+        row.meta.note = value;
+      } else if (field === "unit") {
+        const unit = String(value || "EA").toUpperCase();
+        row.unit = unit === "FT" ? "LF" : unit;
+        const room = projectWithTakeoff(plan).rooms.find((item) => item.id === selection.id);
+        const key = room && room.included !== false ? measureFor(row.unit) : "";
+        row.meta.measureKey = key;
+        if (row.meta.qtyManual !== "1") {
+          const next = measuredQty(room, key);
+          if (next != null) {
+            row.qty = next;
+            const input = document.querySelector(`[data-field="qty"][data-i="${index}"]`);
+            if (input) input.value = next;
+          }
+        }
+      }
+      markDirty();
+      updateLiveTotals();
+    }
+    document.getElementById("item-lines").addEventListener("input", (ev) => {
+      const field = ev.target.closest("[data-field]");
+      if (!field) return;
+      editItem(Number(field.dataset.i), field.dataset.field, field.value);
+    });
+    document.getElementById("item-lines").addEventListener("change", (ev) => {
+      const field = ev.target.closest("[data-field]");
+      if (!field || field.dataset.field === "qty" || field.dataset.field === "price" || field.dataset.field === "note") return;
+      editItem(Number(field.dataset.i), field.dataset.field, field.value);
+    });
     document.getElementById("item-lines").addEventListener("click", (ev) => {
-      const btn = ev.target.closest("[data-line]");
+      const note = ev.target.closest("[data-note]");
+      if (note && selection && selection.type === "room") {
+        const key = selection.id + ":" + note.dataset.note;
+        if (notesOpen.has(key)) { notesOpen.delete(key); notesOpen.add("closed:" + key); }
+        else { notesOpen.delete("closed:" + key); notesOpen.add(key); }
+        renderItems();
+        return;
+      }
+      const btn = ev.target.closest("[data-del]");
       if (!btn || !selection || selection.type !== "room") return;
       const area = areaFor(selection.id);
-      area.rows.splice(Number(btn.dataset.line), 1);
+      area.rows.splice(Number(btn.dataset.del), 1);
       markDirty();
       refreshWorkspace();
     });

@@ -7403,9 +7403,16 @@ def _linea_contrato_publico(raw):
         if subtotal is None or subtotal == "":
             subtotal = base
         accion = str(raw.get("accion") or raw.get("action") or "").strip()
+        meta = raw.get("meta") if isinstance(raw.get("meta"), dict) else {}
+        actividad = str(raw.get("activity") or meta.get("activity") or "").strip()
+        if actividad not in ("&", "+", "-", "M", "L"):
+            actividad = ""
+        nota = str(raw.get("note") or raw.get("notes") or meta.get("note") or "").strip()
         return {
             "codigo": str(raw.get("codigo") or raw.get("code") or "").strip(),
             "accion": _ETIQUETA_ACCION_DEMO.get(accion, accion.replace("_", " ")).strip(),
+            "actividad": actividad,
+            "nota": nota,
             "descripcion": _texto_descripcion_partida(raw) or str(raw.get("descripcion") or raw.get("description") or raw.get("desc") or "").strip(),
             "cantidad": qty,
             "cantidad_txt": f"{qty:g}",

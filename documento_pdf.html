@@ -54,6 +54,7 @@
     table.items th:nth-child(5), table.items td:nth-child(5) { width: 20%; }
     table.items tr { page-break-inside: avoid; break-inside: avoid; }
     .num { text-align: right; white-space: nowrap; }
+    .item-note { margin-top: 3px; color: #334155; font-size: 8pt; white-space: pre-wrap; }
     .area { margin: 0 0 12px; }
     .area-head { margin-bottom: 4px; }
     .ref { color: #64748b; font-size: 9pt; }
@@ -277,7 +278,7 @@
         <tbody>
           {% for f in area.filas %}
           <tr>
-            <td>{% if f.accion %}<strong>{{ f.accion }}</strong> — {% endif %}{{ f.descripcion }}</td>
+            <td>{% if f.actividad %}<strong>{{ f.actividad }}</strong> {% elif f.accion %}<strong>{{ f.accion }}</strong> — {% endif %}{{ f.descripcion }}{% if f.nota %}<div class="item-note">{{ f.nota }}</div>{% endif %}</td>
             <td class="num">{{ f.cantidad_txt }}</td>
             <td>{{ f.unidad }}</td>
             <td class="num">{{ f.precio_txt }}</td>
@@ -426,7 +427,7 @@
       <tbody>
         {% for f in hab.filas %}
         <tr>
-          <td>{{ f.descripcion }}</td>
+          <td>{% if f.actividad %}<strong>{{ f.actividad }}</strong> {% endif %}{{ f.descripcion }}{% if f.nota %}<div class="item-note">{{ f.nota }}</div>{% endif %}</td>
           <td class="num">{{ f.cantidad_txt }}</td>
           <td>{{ f.unidad }}</td>
           <td class="num">{{ f.precio_txt }}</td>
