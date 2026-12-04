@@ -3785,6 +3785,47 @@ def _sketch_desde_row(row):
     return _sketch_data_normalizado(None)
 
 
+def _photos_normalizado(valor):
+    data = _json_campo(valor, [])
+    if isinstance(data, dict):
+        data = data.get("photos") or data.get("items") or []
+    if not isinstance(data, list):
+        return []
+    fotos = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        path = str(item.get("path") or "").replace("\\", "/").strip().lstrip("/")
+        url = str(item.get("url") or "").strip()
+        if ".." in path.split("/") or not (path or url.startswith("http") or url.startswith("data:image/")):
+            continue
+        fotos.append({
+            "id": str(item.get("id") or uuid.uuid4()),
+            "path": path,
+            "url": url,
+            "name": str(item.get("name") or "")[:180],
+            "caption": str(item.get("caption") or item.get("description") or "")[:240],
+        })
+        if len(fotos) >= 40:
+            break
+    for i, foto in enumerate(fotos):
+        foto["order"] = i
+    return fotos
+
+
+def _photos_desde_row(row):
+    if not isinstance(row, dict):
+        return []
+    if row.get("photos_data") not in (None, "", []):
+        fotos = _photos_normalizado(row.get("photos_data"))
+        if fotos:
+            return fotos
+    snapshot = _json_campo(row.get("snapshot"), {}) or {}
+    if isinstance(snapshot, dict):
+        return _photos_normalizado(snapshot.get("photos"))
+    return []
+
+
 def _historial_visible_para(row, contratista):
     if not isinstance(row, dict) or not row.get("id"):
         return None
@@ -3878,6 +3919,7 @@ def documento_desde_fila_historial(row):
         "payload": payload,
         "plano": _plano_desde_row(row),
         "sketch_data": _sketch_desde_row(row),
+        "photos": _photos_desde_row(row),
         "contratista_id": row.get("contratista_id"),
         "user_id": row.get("user_id") or "",
         "created_at": row.get("created_at"),
@@ -4008,6 +4050,14 @@ def _fila_historial_desde_body(body):
     if "sketch_data" in data or (isinstance(snapshot, dict) and "sketch_data" in snapshot):
         crudo = data.get("sketch_data") if "sketch_data" in data else snapshot.get("sketch_data")
         fila["sketch_data"] = _sketch_data_normalizado(crudo)
+    if "photos_data" in data or "photos" in data or (isinstance(snapshot, dict) and "photos" in snapshot):
+        crudo = data.get("photos_data") if "photos_data" in data else data.get("photos") if "photos" in data else snapshot.get("photos")
+        fotos = _photos_normalizado(crudo)
+        fila["photos_data"] = fotos
+        if isinstance(snapshot, dict):
+            snapshot = dict(snapshot)
+            snapshot["photos"] = fotos
+            fila["snapshot"] = snapshot
     if _es_uuid(ident):
         fila["id"] = str(ident).strip()
     return fila
@@ -6547,6 +6597,28 @@ def _fila_tenant_json(fila):
     return limpia
 
 
+def _persistir_photos_data(sb, contratista, ident, photos):
+    ident = str(ident or "").strip()
+    if not _es_uuid(ident) or photos is None:
+        return
+    cid = str((contratista or {}).get("id") or "").strip()
+    uid = str((contratista or {}).get("user_id") or "").strip()
+    payload = {"photos_data": _photos_normalizado(photos)}
+    try:
+        query = sb.table(TABLA_HISTORIAL).update(payload).eq("id", ident)
+        if cid:
+            query = query.eq("contratista_id", cid)
+        if _es_uuid(uid):
+            query = query.or_(f"user_id.eq.{uid},user_id.is.null")
+        query.execute()
+    except Exception as err:
+        detalle = str(err)
+        if "photos_data" in detalle or "42703" in detalle or "PGRST204" in detalle:
+            print("--> photos_data: columna ausente. Ejecuta ALTER TABLE public.historial_estimados ADD COLUMN photos_data jsonb.")
+            return
+        print(f"--> photos_data: {err}")
+
+
 def _persistir_sketch_data(sb, contratista, ident, sketch):
     ident = str(ident or "").strip()
     if not _es_uuid(ident) or sketch is None:
@@ -6573,6 +6645,7 @@ def _guardar_historial_tabla(sb, contratista, fila):
     cid = contratista["id"]
     fila = dict(fila)
     sketch = fila.pop("sketch_data", None)
+    photos = fila.pop("photos_data", None)
     fila["contratista_id"] = cid
     uid = _user_id_de_contratista(sb, contratista)
     if uid:
@@ -6650,6 +6723,10 @@ def _guardar_historial_tabla(sb, contratista, fila):
         _persistir_sketch_data(sb, contratista, guardado.get("id"), sketch)
         guardado = dict(guardado)
         guardado["sketch_data"] = _sketch_data_normalizado(sketch)
+    if photos is not None and isinstance(guardado, dict):
+        _persistir_photos_data(sb, contratista, guardado.get("id"), photos)
+        guardado = dict(guardado)
+        guardado["photos_data"] = _photos_normalizado(photos)
     return guardado
 
 
@@ -6659,6 +6736,7 @@ def guardar_historial_tenant(contratista, fila):
         raise RuntimeError("Supabase no configurado")
     fila = dict(fila or {})
     sketch = fila.pop("sketch_data", None)
+    photos = fila.pop("photos_data", None)
     payload = _fila_tenant_json(fila)
     row = None
     try:
@@ -6673,12 +6751,18 @@ def guardar_historial_tenant(contratista, fila):
         _aviso_multitenant(err)
     if not row:
         fila["sketch_data"] = sketch
+        fila["photos_data"] = photos
         row = _guardar_historial_tabla(sb, contratista, fila)
         sketch = None
+        photos = None
     if sketch is not None and isinstance(row, dict) and _historial_visible_para(row, contratista):
         _persistir_sketch_data(sb, contratista, row.get("id"), sketch)
         row = dict(row)
         row["sketch_data"] = _sketch_data_normalizado(sketch)
+    if photos is not None and isinstance(row, dict) and _historial_visible_para(row, contratista):
+        _persistir_photos_data(sb, contratista, row.get("id"), photos)
+        row = dict(row)
+        row["photos_data"] = _photos_normalizado(photos)
     return row
 
 
@@ -7178,6 +7262,7 @@ def _guardar_borrador_tabla(sb, contratista, fila):
     cid = contratista["id"]
     fila = dict(fila)
     sketch = fila.pop("sketch_data", None)
+    photos = fila.pop("photos_data", None)
     fila["contratista_id"] = cid
     uid = _user_id_de_contratista(sb, contratista)
     if uid:
@@ -7230,6 +7315,10 @@ def _guardar_borrador_tabla(sb, contratista, fila):
         _persistir_sketch_data(sb, contratista, guardado.get("id"), sketch)
         guardado = dict(guardado)
         guardado["sketch_data"] = _sketch_data_normalizado(sketch)
+    if photos is not None and isinstance(guardado, dict):
+        _persistir_photos_data(sb, contratista, guardado.get("id"), photos)
+        guardado = dict(guardado)
+        guardado["photos_data"] = _photos_normalizado(photos)
     return guardado
 
 
@@ -7764,6 +7853,7 @@ def _vista_contrato_publico(datos):
         "plano_imagen": plano_imagen,
         "habitaciones_plano": habitaciones,
         "plano_completo_svg": svgs.get("full") or "",
+        "fotos": _fotos_para_pdf(datos, snapshot),
         "claim_number": str(snapshot.get("claimNumber") or snapshot.get("claim_number") or "").strip(),
         "policy_number": str(snapshot.get("policyNumber") or snapshot.get("policy_number") or "").strip(),
         "type_of_loss": str(snapshot.get("typeOfLoss") or snapshot.get("type_of_loss") or "").strip(),
@@ -9812,6 +9902,10 @@ def api_guardar_proyecto(doc_id):
     snapshot["quote"] = folio
     snapshot["areas"] = areas
     snapshot["sketch_data"] = sketch
+    if "photos" in body or "photos" in snapshot:
+        snapshot["photos"] = _photos_normalizado(body.get("photos") if "photos" in body else snapshot.get("photos"))
+    else:
+        snapshot["photos"] = _photos_desde_row(row)
     cliente = body.get("cliente") if isinstance(body.get("cliente"), dict) else snapshot.get("client") or {}
     snapshot["client"] = cliente
     payload = {
@@ -9826,6 +9920,7 @@ def api_guardar_proyecto(doc_id):
         "areas": areas,
         "items": body.get("items") if isinstance(body.get("items"), list) else [],
         "sketch_data": sketch,
+        "photos": snapshot.get("photos") or [],
         "snapshot": snapshot,
         "status": vista.get("status") or "pending",
         "projectNotes": body.get("projectNotes") or snapshot.get("projectNotes") or "",
@@ -9846,6 +9941,230 @@ def api_guardar_proyecto(doc_id):
         "tipo": modo,
         "id": ident,
     })
+
+
+BUCKET_FOTOS = "project_photos"
+
+
+def _foto_prefijo(contratista, ident):
+    uid = re.sub(r"[^A-Za-z0-9_-]", "", str((contratista or {}).get("user_id") or (contratista or {}).get("id") or "user"))
+    return f"{uid or 'user'}/{ident}"
+
+
+def _asegurar_bucket_fotos(sb):
+    try:
+        sb.storage.create_bucket(BUCKET_FOTOS, options={"public": True})
+    except Exception:
+        return
+
+
+def _url_publica_foto(sb, path):
+    try:
+        url = sb.storage.from_(BUCKET_FOTOS).get_public_url(path)
+    except Exception as err:
+        print(f"--> foto url: {err}")
+        return ""
+    if isinstance(url, dict):
+        return str(url.get("publicUrl") or url.get("publicURL") or "")
+    return str(url or "")
+
+
+def _guardar_lista_fotos(contratista, row, photos):
+    ident = str(row.get("id") or "").strip()
+    fotos = _photos_normalizado(photos)
+    vista = documento_desde_fila_historial(row)
+    snapshot = vista.get("snapshot") if isinstance(vista.get("snapshot"), dict) else {}
+    snapshot = dict(snapshot)
+    snapshot["photos"] = fotos
+    sb = _supabase_client()
+    if sb is None:
+        raise RuntimeError("Supabase no configurado")
+    query = sb.table(TABLA_HISTORIAL).update({"snapshot": snapshot}).eq("id", ident)
+    cid = str(contratista.get("id") or "").strip()
+    uid = str(contratista.get("user_id") or "").strip()
+    if cid:
+        query = query.eq("contratista_id", cid)
+    if _es_uuid(uid):
+        query = query.or_(f"user_id.eq.{uid},user_id.is.null")
+    query.execute()
+    _persistir_photos_data(sb, contratista, ident, fotos)
+    return fotos
+
+
+def _bytes_foto_segura(raw, mime):
+    import io
+    from PIL import Image
+    if not raw or len(raw) > 8 * 1024 * 1024:
+        return b"", ""
+    try:
+        img = Image.open(io.BytesIO(raw))
+        img.load()
+    except Exception:
+        return b"", ""
+    w, h = img.size
+    scale = min(1.0, 2000 / max(w, h, 1))
+    if scale < 1:
+        img = img.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    if mime == "image/png":
+        img.save(buf, format="PNG", optimize=True)
+        return buf.getvalue(), "image/png"
+    img = img.convert("RGB")
+    img.save(buf, format="JPEG", quality=86, optimize=True)
+    return buf.getvalue(), "image/jpeg"
+
+
+def _src_foto_pdf(sb, foto):
+    import base64
+    path = str((foto or {}).get("path") or "")
+    blob = b""
+    if sb is not None and path:
+        try:
+            blob = sb.storage.from_(BUCKET_FOTOS).download(path) or b""
+        except Exception as err:
+            print(f"--> foto pdf: {err}")
+            blob = b""
+    if isinstance(blob, str):
+        blob = blob.encode("utf-8", errors="ignore")
+    if isinstance(blob, (bytes, bytearray)) and blob:
+        mime = "image/png" if bytes(blob[:8]) == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
+        return f"data:{mime};base64,{base64.b64encode(bytes(blob)).decode('ascii')}"
+    url = str((foto or {}).get("url") or "")
+    if url.startswith("https://") or url.startswith("data:image/"):
+        return url
+    return ""
+
+
+def _fotos_para_pdf(datos, snapshot):
+    datos = datos or {}
+    fotos = _photos_desde_row({
+        "photos_data": datos.get("photos") or datos.get("photos_data"),
+        "snapshot": snapshot if isinstance(snapshot, dict) else {},
+    })
+    if not fotos:
+        return []
+    sb = _supabase_client()
+    salida = []
+    for foto in fotos:
+        src = _src_foto_pdf(sb, foto)
+        if not src:
+            continue
+        salida.append({
+            "src": src,
+            "caption": str(foto.get("caption") or "").strip(),
+        })
+    return salida
+
+
+def _proyecto_fotos_o_error(doc_id):
+    ident = str(doc_id or "").strip()
+    if not _es_uuid(ident):
+        return None, None, (jsonify({"error": "Document not found."}), 404)
+    contratista, error = _exigir_contratista()
+    if error:
+        return None, None, error
+    if not _acceso_permitido(contratista):
+        return None, None, _respuesta_prueba_expirada()
+    try:
+        row = obtener_historial_tenant(contratista, ident)
+    except Exception as err:
+        print(f"--> fotos proyecto: {err}")
+        return None, None, _respuesta_tenant(err)
+    if not row:
+        return None, None, (jsonify({"error": "Document not found."}), 404)
+    return contratista, row, None
+
+
+@app.route("/api/proyecto/<doc_id>/fotos", methods=["GET", "POST", "PUT"])
+def api_fotos_proyecto(doc_id):
+    contratista, row, error = _proyecto_fotos_o_error(doc_id)
+    if error:
+        return error
+    ident = str(row.get("id") or doc_id).strip()
+    if request.method == "GET":
+        return jsonify({"photos": _photos_desde_row(row)})
+    if _documento_inmutable(row):
+        return jsonify({"error": "This document is signed or paid and cannot be edited."}), 409
+    if request.method == "PUT":
+        body = request.get_json(silent=True) or {}
+        prefix = _foto_prefijo(contratista, ident) + "/"
+        fotos = [f for f in _photos_normalizado(body.get("photos")) if str(f.get("path") or "").startswith(prefix)]
+        try:
+            fotos = _guardar_lista_fotos(contratista, row, fotos)
+        except Exception as err:
+            print(f"--> fotos orden: {err}")
+            return _respuesta_tenant(err)
+        return jsonify({"ok": True, "photos": fotos})
+    sb = _supabase_client()
+    if sb is None:
+        return jsonify({"error": "Supabase no configurado"}), 503
+    _asegurar_bucket_fotos(sb)
+    actuales = _photos_desde_row(row)
+    archivos = request.files.getlist("files") or request.files.getlist("file")
+    if not archivos:
+        return jsonify({"error": "No photos were uploaded."}), 400
+    prefix = _foto_prefijo(contratista, ident)
+    for archivo in archivos:
+        if len(actuales) >= 40:
+            break
+        mime = str(archivo.mimetype or "").lower()
+        nombre = str(archivo.filename or "").lower()
+        if mime not in ("image/jpeg", "image/jpg", "image/png", "image/pjpeg") and not nombre.endswith((".jpg", ".jpeg", ".png")):
+            continue
+        raw = archivo.read() or b""
+        data, tipo = _bytes_foto_segura(raw, "image/png" if "png" in mime or nombre.endswith(".png") else "image/jpeg")
+        if not data:
+            continue
+        ext = ".png" if tipo == "image/png" else ".jpg"
+        path = f"{prefix}/{uuid.uuid4().hex}{ext}"
+        try:
+            sb.storage.from_(BUCKET_FOTOS).upload(path, data, file_options={"content-type": tipo, "upsert": "true"})
+        except Exception as err:
+            print(f"--> foto upload: {err}")
+            return jsonify({"error": "Could not store the photo."}), 502
+        actuales.append({
+            "id": uuid.uuid4().hex,
+            "path": path,
+            "url": _url_publica_foto(sb, path),
+            "name": str(archivo.filename or "")[:180],
+            "caption": "",
+        })
+    try:
+        fotos = _guardar_lista_fotos(contratista, row, actuales)
+    except Exception as err:
+        print(f"--> fotos guardar: {err}")
+        return _respuesta_tenant(err)
+    return jsonify({"ok": True, "photos": fotos})
+
+
+@app.route("/api/proyecto/<doc_id>/fotos/<photo_id>", methods=["DELETE"])
+def api_borrar_foto_proyecto(doc_id, photo_id):
+    contratista, row, error = _proyecto_fotos_o_error(doc_id)
+    if error:
+        return error
+    if _documento_inmutable(row):
+        return jsonify({"error": "This document is signed or paid and cannot be edited."}), 409
+    ident = str(row.get("id") or doc_id).strip()
+    pid = str(photo_id or "").strip()
+    actuales = _photos_desde_row(row)
+    quitar = next((f for f in actuales if f.get("id") == pid), None)
+    if not quitar:
+        return jsonify({"error": "Photo not found."}), 404
+    restantes = [f for f in actuales if f.get("id") != pid]
+    sb = _supabase_client()
+    path = str(quitar.get("path") or "")
+    prefix = _foto_prefijo(contratista, ident) + "/"
+    if sb is not None and path.startswith(prefix):
+        try:
+            sb.storage.from_(BUCKET_FOTOS).remove([path])
+        except Exception as err:
+            print(f"--> foto borrar: {err}")
+    try:
+        fotos = _guardar_lista_fotos(contratista, row, restantes)
+    except Exception as err:
+        print(f"--> fotos guardar: {err}")
+        return _respuesta_tenant(err)
+    return jsonify({"ok": True, "photos": fotos})
 
 
 @app.route("/proyecto/<doc_id>/sketch")

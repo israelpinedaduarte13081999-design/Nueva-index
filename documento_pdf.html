@@ -183,10 +183,24 @@
     }
     img.plano { display: block; max-width: 100%; max-height: 420px; margin: 8px 0 12px; border: 1px solid #dbe3ee; }
     .room-sheet { break-before: page; page-break-before: always; break-inside: avoid; page-break-inside: avoid; }
-    .room-sheet svg, .plan-end svg { display: block; max-width: 100%; height: auto; }
+    .room-sheet svg, .plan-end svg, .sketch-sheet svg { display: block; max-width: 100%; height: auto; }
     table.room-items th, table.room-items td { width: auto !important; font-size: 8pt; }
-    .plan-end { break-inside: avoid; page-break-inside: avoid; margin-top: 14px; }
+    .plan-end, .recap-sheet, .sketch-sheet { break-inside: avoid; page-break-inside: avoid; }
+    .recap-sheet, .sketch-sheet, .photo-sheet { break-before: page; page-break-before: always; }
+    .photo-sheet { page: photo; }
+    table.photo-layout { width: 100%; border-collapse: collapse; }
+    table.photo-layout td.photo-cell { height: 8.15in; text-align: center; vertical-align: middle; padding: 0; }
+    table.photo-layout img { max-width: 7.1in; max-height: 7.9in; width: auto; height: auto; }
+    .photo-num { font-size: 22pt; font-weight: 700; line-height: 1; text-align: left; padding-top: 10px; color: #111; }
+    .photo-caption { margin: 4px 0 0; font-size: 10pt; color: #334155; }
     .logo-empresa { display: block; max-height: 42px; width: auto; margin-bottom: 6px; }
+    @page photo {
+      size: Letter;
+      margin: 0.45in 0.5in 0.62in 0.5in;
+      @bottom-left { content: "{{ ((documento or {}).folio or '')|replace('\\', '')|replace('"', '') }}"; font-family: Helvetica, Arial, sans-serif; font-size: 9pt; color: #334155; }
+      @bottom-center { content: "{{ ((documento or {}).fecha or '')|replace('"', '') }}"; font-family: Helvetica, Arial, sans-serif; font-size: 9pt; color: #334155; }
+      @bottom-right { content: "Page " counter(page); font-family: Helvetica, Arial, sans-serif; font-size: 9pt; color: #334155; }
+    }
   </style>
 </head>
 <body>
@@ -428,17 +442,30 @@
     {% endif %}
   </section>
   {% endfor %}
-  <section class="plan-end">
-    <h2>Summary</h2>
+  <section class="recap-sheet">
+    <h2>Recap by Category</h2>
     <div class="totales" style="width:280px;margin-left:auto;">
       <div class="fila"><span>Overhead (10%)</span><strong>{{ d.overhead_txt or "$0.00" }}</strong></div>
       <div class="fila"><span>Profit (10%)</span><strong>{{ d.profit_txt or "$0.00" }}</strong></div>
       <div class="fila grand"><span>Grand Total</span><strong>{{ d.grand_txt or d.total_txt or "—" }}</strong></div>
     </div>
-    {% if d.plano_completo_svg %}
+  </section>
+  {% for foto in d.fotos or [] %}
+  <section class="photo-sheet">
+    <table class="photo-layout">
+      <tr>
+        <td class="photo-cell"><img src="{{ foto.src }}" alt=""></td>
+      </tr>
+    </table>
+    <div class="photo-num">{{ loop.index }}</div>
+    {% if foto.caption %}<p class="photo-caption">{{ foto.caption }}</p>{% endif %}
+  </section>
+  {% endfor %}
+  {% if d.plano_completo_svg %}
+  <section class="sketch-sheet">
     <h2>SKETCH1 - Main Level</h2>
     {{ d.plano_completo_svg|safe }}
-    {% endif %}
   </section>
+  {% endif %}
 </body>
 </html>

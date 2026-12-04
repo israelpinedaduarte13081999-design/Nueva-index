@@ -96,10 +96,19 @@
     .cat-results, .item-lines { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
     .cat-hit, .item-line { display: flex; justify-content: space-between; gap: 8px; align-items: center; background: #fff; border: 1px solid #e1e8ef; border-radius: 6px; padding: 6px 8px; }
     .line-del { width: auto; color: #b42318; }
-    body.mode-client .top, body.mode-client .props, body.mode-client .room-tree, body.mode-client .status { display: none; }
-    body.mode-client .stage { flex: 0 0 0; width: 0; min-width: 0; overflow: hidden; }
-    body.mode-client #panel-client { flex: 1; width: auto; max-width: none; }
+    body.mode-client .top, body.mode-client .props, body.mode-client .room-tree, body.mode-client .status,
+    body.mode-photos .top, body.mode-photos .props, body.mode-photos .room-tree, body.mode-photos .status { display: none; }
+    body.mode-client .stage, body.mode-photos .stage { flex: 0 0 0; width: 0; min-width: 0; overflow: hidden; }
+    body.mode-client #panel-client, body.mode-photos #panel-photos { flex: 1; width: auto; max-width: none; }
     body.mode-sketch .side-panel { display: none !important; }
+    .photo-drop { border: 1.5px dashed #8aa0b5; border-radius: 8px; padding: 22px 12px; text-align: center; background: #fff; color: #3d5163; }
+    .photo-drop.over { border-color: #1c4d7a; background: #eef5fb; }
+    .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
+    .photo-card { background: #fff; border: 1px solid #d5dee6; border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .photo-card img { width: 100%; height: 110px; object-fit: cover; background: #eef2f5; border-radius: 4px; }
+    .photo-card input { border: 1px solid #c5d0da; border-radius: 4px; padding: 4px 6px; font-size: 12px; }
+    .photo-card .row { display: flex; justify-content: space-between; align-items: center; }
+    .photo-card button { width: auto; color: #b42318; }
   </style>
 </head>
 <body class="mode-sketch">
@@ -111,6 +120,7 @@
       <button type="button" data-panel="client">Client / Claim Info</button>
       <button type="button" data-panel="sketch" class="on">Sketch</button>
       <button type="button" data-panel="items">Estimate Items</button>
+      <button type="button" data-panel="photos">Photos</button>
     </nav>
     <div class="rail-actions">
       <button type="button" id="save-estimate">Guardar Estimado</button>
@@ -244,6 +254,13 @@
       <label class="item-search">Catalog<input id="item-search" type="search" placeholder="Search our catalog" autocomplete="off"></label>
       <div class="cat-results" id="cat-results"></div>
       <div class="item-lines" id="item-lines"></div>
+    </section>
+    <section id="panel-photos" class="side-panel" hidden>
+      <h2>Photos</h2>
+      <p class="tree-empty">Each photo prints on its own page after the recap and before the floor plan.</p>
+      <input id="photo-file" type="file" accept="image/jpeg,image/png" multiple hidden>
+      <div class="photo-drop" id="photo-drop">Drop JPG or PNG photos here, or click to choose</div>
+      <div class="photo-grid" id="photo-grid"></div>
     </section>
     <div class="stage" id="stage">
     <svg class="viewport" id="viewport">
@@ -1730,6 +1747,7 @@
       paint();
     });
 
+    let docPhotos = [];
     let docAreas = [];
     let docClient = {};
     let docClaim = {};
@@ -1816,15 +1834,17 @@
       el.classList.toggle("bad", ok === false);
     }
     function showPanel(name) {
-      const wasClient = document.body.classList.contains("mode-client");
-      document.body.classList.remove("mode-sketch", "mode-items", "mode-client");
+      const wasParked = document.body.classList.contains("mode-client") || document.body.classList.contains("mode-photos");
+      document.body.classList.remove("mode-sketch", "mode-items", "mode-client", "mode-photos");
       document.body.classList.add("mode-" + name);
       document.querySelectorAll(".rail-tabs button").forEach((btn) => btn.classList.toggle("on", btn.dataset.panel === name));
       document.getElementById("panel-client").hidden = name !== "client";
       document.getElementById("panel-items").hidden = name !== "items";
-      document.getElementById("room-tree").hidden = name === "client";
-      if (name !== "client" && wasClient) requestAnimationFrame(() => document.getElementById("fit").click());
+      document.getElementById("panel-photos").hidden = name !== "photos";
+      document.getElementById("room-tree").hidden = name === "client" || name === "photos";
+      if (name !== "client" && name !== "photos" && wasParked) requestAnimationFrame(() => document.getElementById("fit").click());
       if (name === "items") renderItems();
+      if (name === "photos") renderPhotos();
     }
     function refreshWorkspace() {
       syncQuantities();
@@ -1915,6 +1935,7 @@
         cliente: docClient,
         client: docClient.name,
         areas: docAreas,
+        photos: docPhotos,
         sketch_data: plan,
         snapshot: Object.assign({}, docClaim, {
           docMode: modo,
@@ -1922,6 +1943,7 @@
           client: docClient,
           areas: docAreas,
           sketch_data: plan,
+          photos: docPhotos,
           contratista: docContractor,
           claimNumber: docClaim.claimNumber,
           policyNumber: docClaim.policyNumber,
@@ -1995,6 +2017,98 @@
       if (!btn || !items[btn.dataset.cat]) return;
       agregarPartida(items[btn.dataset.cat]);
     });
+    function escAttr(value) {
+      return String(value ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    }
+    function renderPhotos() {
+      const grid = document.getElementById("photo-grid");
+      if (!docPhotos.length) {
+        grid.innerHTML = `<p class="tree-empty">No photos yet.</p>`;
+        return;
+      }
+      grid.innerHTML = docPhotos.map((photo, index) => (
+        `<article class="photo-card" draggable="true" data-photo="${escAttr(photo.id)}">` +
+        `<img src="${escAttr(photo.url)}" alt="">` +
+        `<div class="row"><b>${index + 1}</b><button type="button" data-del="${escAttr(photo.id)}">Delete</button></div>` +
+        `<input data-cap="${escAttr(photo.id)}" type="text" maxlength="240" placeholder="Description" value="${escAttr(photo.caption || "")}">` +
+        `</article>`
+      )).join("");
+    }
+    async function persistPhotos() {
+      const res = await fetch("/api/proyecto/" + encodeURIComponent(DOC) + "/fotos", {
+        method: "PUT", credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({ photos: docPhotos })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { toast(data.error || "Could not save the photos.", false); return; }
+      if (Array.isArray(data.photos)) docPhotos = data.photos;
+    }
+    async function uploadPhotos(fileList) {
+      const files = [...fileList].filter((file) => /image\/(jpeg|png)/.test(file.type) || /\.(jpe?g|png)$/i.test(file.name));
+      if (!files.length) return;
+      const body = new FormData();
+      files.forEach((file) => body.append("files", file));
+      toast("Uploading photos…");
+      const res = await fetch("/api/proyecto/" + encodeURIComponent(DOC) + "/fotos", {
+        method: "POST", credentials: "same-origin", body
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { toast(data.error || "Could not upload the photos.", false); return; }
+      docPhotos = data.photos || docPhotos;
+      renderPhotos();
+      toast("Photos saved.");
+    }
+    const photoDrop = document.getElementById("photo-drop");
+    const photoFile = document.getElementById("photo-file");
+    photoDrop.addEventListener("click", () => { if (!LOCKED) photoFile.click(); });
+    photoFile.addEventListener("change", () => { uploadPhotos(photoFile.files || []); photoFile.value = ""; });
+    ["dragenter", "dragover"].forEach((type) => photoDrop.addEventListener(type, (ev) => {
+      ev.preventDefault();
+      photoDrop.classList.add("over");
+    }));
+    ["dragleave", "drop"].forEach((type) => photoDrop.addEventListener(type, (ev) => {
+      ev.preventDefault();
+      photoDrop.classList.remove("over");
+    }));
+    photoDrop.addEventListener("drop", (ev) => { if (!LOCKED) uploadPhotos(ev.dataTransfer.files || []); });
+    let photoDrag = "";
+    document.getElementById("photo-grid").addEventListener("dragstart", (ev) => {
+      const card = ev.target.closest("[data-photo]");
+      photoDrag = card ? card.dataset.photo : "";
+    });
+    document.getElementById("photo-grid").addEventListener("dragover", (ev) => ev.preventDefault());
+    document.getElementById("photo-grid").addEventListener("drop", (ev) => {
+      const card = ev.target.closest("[data-photo]");
+      if (!card || !photoDrag || card.dataset.photo === photoDrag) return;
+      const from = docPhotos.findIndex((photo) => photo.id === photoDrag);
+      const to = docPhotos.findIndex((photo) => photo.id === card.dataset.photo);
+      if (from < 0 || to < 0) return;
+      const [moved] = docPhotos.splice(from, 1);
+      docPhotos.splice(to, 0, moved);
+      photoDrag = "";
+      renderPhotos();
+      persistPhotos();
+    });
+    document.getElementById("photo-grid").addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("[data-del]");
+      if (!btn || LOCKED) return;
+      const res = await fetch("/api/proyecto/" + encodeURIComponent(DOC) + "/fotos/" + encodeURIComponent(btn.dataset.del), {
+        method: "DELETE", credentials: "same-origin"
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { toast(data.error || "Could not delete the photo.", false); return; }
+      docPhotos = data.photos || [];
+      renderPhotos();
+    });
+    document.getElementById("photo-grid").addEventListener("change", (ev) => {
+      const input = ev.target.closest("[data-cap]");
+      if (!input) return;
+      const photo = docPhotos.find((item) => item.id === input.dataset.cap);
+      if (!photo) return;
+      photo.caption = input.value.trim();
+      persistPhotos();
+    });
     fetch("/api/historial/" + encodeURIComponent(DOC), { credentials: "same-origin" })
       .then((res) => res.ok ? res.json() : null)
       .then((data) => {
@@ -2011,6 +2125,7 @@
           priceList: snap.priceList || snap.price_list || ""
         };
         docAreas = Array.isArray(data.areas) && data.areas.length ? data.areas : (Array.isArray(snap.areas) ? snap.areas : []);
+        docPhotos = Array.isArray(data.photos) ? data.photos : (Array.isArray(snap.photos) ? snap.photos : []);
         document.getElementById("mode-label").textContent = docTipo;
         fillClaim();
         refreshWorkspace();

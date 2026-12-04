@@ -9,7 +9,7 @@ const EDGE_INDEX = { north: 0, east: 1, south: 2, west: 3, n: 0, e: 1, s: 2, w: 
  */
 export function normalizeProject(input) {
   const src = input || {};
-  const wall = Number(src.wall_thickness_ft) > 0 ? Number(src.wall_thickness_ft) : 1 / 3;
+  const wall = Number(src.wall_thickness_ft) > 0 ? Number(src.wall_thickness_ft) : 5 / 12;
   const rooms = (src.rooms || []).map((room, index) => normalizeRoom(room, index, src.height_ft));
   return {
     id: src.id || "plan",

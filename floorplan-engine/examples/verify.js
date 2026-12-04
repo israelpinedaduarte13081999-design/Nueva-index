@@ -38,6 +38,10 @@ ready.rooms.forEach((room) => {
     failed += 1;
     console.error(`${room.id} crop missing`);
   }
+  if (!crop.includes('fill="#ffffff"') || !crop.includes('stroke="#000000"') || !crop.includes('stroke-linejoin="miter"')) {
+    failed += 1;
+    console.error(`${room.id} wall stroke missing`);
+  }
 });
 
 const full = renderFullPlanSVG(project);

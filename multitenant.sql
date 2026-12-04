@@ -457,6 +457,19 @@ begin
       and (v_uid is null or user_id is null or user_id = v_uid);
   end if;
 
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'historial_estimados'
+      and column_name = 'photos_data'
+  ) and p_fila ? 'photos_data' then
+    update public.historial_estimados
+      set photos_data = p_fila->'photos_data'
+    where id = v_row.id
+      and contratista_id = v_cid
+      and (v_uid is null or user_id is null or user_id = v_uid);
+  end if;
+
   return to_jsonb(v_row);
 end;
 $$;
@@ -681,6 +694,9 @@ create policy perfiles_own_select
   for select
   to authenticated
   using (id = auth.uid());
+
+alter table public.historial_estimados
+  add column if not exists photos_data jsonb;
 
 drop policy if exists perfiles_own_update on public.perfiles;
 create policy perfiles_own_update
