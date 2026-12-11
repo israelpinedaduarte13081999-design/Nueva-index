@@ -2567,6 +2567,28 @@ def _url_imagen_catalogo(row):
     return url_imagen_home_depot(row) or ""
 
 
+def _ambito_catalogo(row):
+    """Residencial, comercial, or ambos. Missing column keeps existing items in both filters."""
+    if not isinstance(row, dict):
+        return "ambos"
+    explicit = str(row.get("ambito") or row.get("scope") or row.get("tipo_obra") or "").strip().lower()
+    if explicit in ("residencial", "residential", "res"):
+        return "residencial"
+    if explicit in ("comercial", "commercial", "com"):
+        return "comercial"
+    blob = " ".join(
+        str(row.get(key) or "")
+        for key in ("categoria", "category", "descripcion", "desc", "descripcion_en", "nombre")
+    ).lower()
+    comercial = re.search(r"\b(commercial|comercial|storefront|warehouse|industrial)\b", blob)
+    residencial = re.search(r"\b(residential|residencial|single[- ]family)\b", blob)
+    if comercial and not residencial:
+        return "comercial"
+    if residencial and not comercial:
+        return "residencial"
+    return "ambos"
+
+
 def normalizar_item_catalogo(row, idioma="es"):
     if not isinstance(row, dict):
         return None
@@ -2593,6 +2615,7 @@ def normalizar_item_catalogo(row, idioma="es"):
     return {
         "codigo": _texto_catalogo(row, "codigo", "code", "sku", "id"),
         "categoria": _texto_catalogo(row, "categoria", "category", "rama", "familia", default="GENERAL").upper(),
+        "ambito": _ambito_catalogo(row),
         "descripcion": desc_ui,
         "descripcion_es": desc_es or "",
         "descripcion_en": desc_en,
@@ -11058,6 +11081,22 @@ def _filas_catalogo_por_id(filas):
 @app.route("/api/search-catalog", methods=["GET"])
 @app.route("/api/buscar-catalogo", methods=["GET"])
 def buscar_catalogo():
+    if str(request.args.get("meta") or "") == "facets":
+        from oficios import catalogo_en_carga, todas_filas_catalogo
+        filas = todas_filas_catalogo() or []
+        categorias = sorted({
+            str(row.get("categoria") or row.get("category") or row.get("rama") or row.get("familia") or "").strip()
+            for row in filas
+            if str(row.get("categoria") or row.get("category") or row.get("rama") or row.get("familia") or "").strip()
+        }, key=str.upper)
+        resp = jsonify({
+            "success": True,
+            "categorias": categorias,
+            "cargando": bool(catalogo_en_carga()) and not filas,
+            "items": [],
+        })
+        resp.headers["Access-Control-Allow-Origin"] = "*"
+        return resp
     q = request.args.get("q", "").strip()
     zip_q = request.args.get("zip") or request.args.get("zip_code") or ""
     from oficios import detectar_oficio, fila_es_oficio, normalizar_oficio
@@ -11194,6 +11233,21 @@ def buscar_catalogo():
             row for row in filas
             if _puntaje_hibrido(row) >= umbral or similitud.get(row.get("id"), 0) >= UMBRAL_VECTOR_BARRA
         ] or filas
+        categoria_q = str(request.args.get("categoria") or "").strip().upper()
+        ambito_q = str(request.args.get("ambito") or "").strip().lower()
+        if categoria_q and not q_match:
+            from oficios import todas_filas_catalogo
+            razonables = [
+                row for row in (todas_filas_catalogo() or [])
+                if str(row.get("categoria") or row.get("category") or row.get("rama") or row.get("familia") or "").strip().upper() == categoria_q
+            ]
+        elif categoria_q:
+            razonables = [
+                row for row in razonables
+                if str(row.get("categoria") or row.get("category") or row.get("rama") or row.get("familia") or "").strip().upper() == categoria_q
+            ]
+        if ambito_q in ("residencial", "comercial"):
+            razonables = [row for row in razonables if _ambito_catalogo(row) in (ambito_q, "ambos")]
         limite = 50
         candidatos = [item for item in (normalizar_item_catalogo(row, idioma) for row in razonables[:200]) if item]
         items = candidatos

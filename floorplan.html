@@ -15,16 +15,16 @@
     button:disabled { opacity: .45; cursor: default; }
     [hidden] { display: none !important; }
     .top { background: #fff; border-bottom: 1px solid #d5dee6; width: 100%; min-width: 0; }
-    .titlebar { display: flex; align-items: center; gap: 14px; padding: 8px 12px 0; }
+    .titlebar { display: flex; align-items: center; gap: 14px; padding: 4px 12px 0; }
     .titlebar h1 { margin: 0; font-size: 18px; font-weight: 600; }
     .saved { color: #2e7d4f; font-size: 13px; }
     .saved.dirty { color: #8a5a00; }
     .titlebar .spacer { flex: 1; }
     .titlebar .primary { background: #16324f; color: #fff; border-color: #16324f; padding: 6px 12px; }
-    .tabs { display: flex; gap: 16px; padding: 6px 14px 0; font-size: 13px; }
+    .tabs { display: flex; gap: 16px; padding: 2px 14px 0; font-size: 13px; }
     .tabs button { border-radius: 0; padding: 6px 2px; background: transparent; }
     .tabs button.on { background: transparent; border: none; border-bottom: 2px solid #16324f; color: #16324f; font-weight: 650; }
-    .toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px 8px; align-items: center; width: 100%; min-width: 0; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 8px 4px; align-items: center; width: 100%; min-width: 0; }
     .tool { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #243140; min-height: 26px; padding: 3px 6px; white-space: nowrap; flex: 0 0 auto; }
     .tool-actions { display: inline-flex; flex: 0 0 auto; gap: 4px; margin-left: auto; }
     .tool.danger { color: #b42318; font-weight: 700; background: #fff5f4; border-color: #e7b4ae; }
@@ -35,7 +35,7 @@
     .menu .pop { position: absolute; z-index: 5; top: 100%; left: 0; background: #fff; border: 1px solid #d5dee6; border-radius: 6px; min-width: 160px; padding: 4px; box-shadow: 0 8px 24px rgba(20,40,60,.12); }
     .menu .pop button { display: block; width: 100%; text-align: left; }
     .menu .pop[hidden] { display: none; }
-    .props { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: end; padding: 8px 12px; background: #fff; border-bottom: 1px solid #d5dee6; max-width: 100%; }
+    .props { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: end; padding: 4px 12px; background: #fff; border-bottom: 1px solid #d5dee6; max-width: 100%; }
     .props label { display: grid; gap: 2px; font-size: 11px; color: #526170; flex: 0 0 auto; }
     .props .name-field { flex: 0 1 220px; min-width: 160px; max-width: 240px; }
     .props .name-row { display: flex; gap: 4px; align-items: center; }
@@ -109,7 +109,19 @@
     .cat-results, .item-lines { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
     .cat-hit, .item-line { display: flex; justify-content: space-between; gap: 8px; align-items: center; background: #fff; border: 1px solid #e1e8ef; border-radius: 6px; padding: 6px 8px; }
     .line-del { width: auto; color: #b42318; }
-    body.mode-items #panel-items { flex: 1 1 560px; width: min(680px, 56vw); max-width: none; }
+    body:not(.mode-sketch) .top,
+    body:not(.mode-sketch) .props,
+    body:not(.mode-sketch) .status { display: none !important; }
+    body.mode-items #panel-items {
+      flex: 1 1 auto; width: auto; max-width: none; min-width: 0; min-height: 0;
+      display: flex; flex-direction: column; overflow: hidden; padding: 12px 16px 14px;
+    }
+    body.mode-items .room-tree { width: 240px; flex: 0 0 240px; }
+    body.mode-items:not(.plan-open) .stage { display: none; }
+    body.mode-items.plan-open .stage { flex: 0 0 min(300px, 30vw); width: min(300px, 30vw); min-width: 200px; }
+    body.mode-items #item-lines { flex: 1; min-height: 0; overflow: auto; }
+    body.mode-items .cat-results { max-height: 168px; overflow: auto; }
+    body.mode-items .item-grid { min-width: 760px; }
     .item-grid { width: 100%; border-collapse: collapse; font-size: 12px; }
     .item-grid th { text-align: left; font-size: 10px; letter-spacing: .03em; text-transform: uppercase; color: #5d6b78; padding: 2px 4px 6px; }
     .item-grid td { padding: 4px; vertical-align: top; border-top: 1px solid #e1e8ef; }
@@ -124,11 +136,25 @@
     .item-desc { line-height: 1.3; }
     .note-btn { width: auto; margin-top: 4px; padding: 0; background: none; color: #1c4d7a; font-size: 11px; }
     .item-grid textarea { min-height: 52px; margin-top: 4px; resize: vertical; }
-    body.mode-client .top, body.mode-client .props, body.mode-client .room-tree, body.mode-client .status,
-    body.mode-photos .top, body.mode-photos .props, body.mode-photos .room-tree, body.mode-photos .status { display: none; }
-    body.mode-client .stage, body.mode-photos .stage { flex: 0 0 0; width: 0; min-width: 0; overflow: hidden; }
-    body.mode-client #panel-client, body.mode-photos #panel-photos { flex: 1; width: auto; max-width: none; }
+    body.mode-client .room-tree, body.mode-photos .room-tree { display: none; }
+    body.mode-client .stage, body.mode-photos .stage { display: none; }
+    body.mode-client #panel-client, body.mode-photos #panel-photos {
+      flex: 1; width: auto; max-width: none; min-height: 0; overflow: auto;
+    }
+    body.mode-client #panel-client { padding: 28px 32px; }
+    body.mode-client .claim-grid { max-width: 820px; gap: 12px; }
+    body.mode-photos #panel-photos { padding: 20px 24px 28px; }
+    body.mode-photos .photo-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+    body.mode-photos .photo-card img { height: 180px; }
     body.mode-sketch .side-panel { display: none !important; }
+    .items-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .items-head h2 { margin: 0; }
+    #toggle-plan { width: auto; white-space: nowrap; background: #16324f; color: #fff; border-color: #16324f; padding: 6px 10px; }
+    .item-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 10px; }
+    .item-filters label { display: grid; gap: 3px; font-size: 11px; color: #526170; }
+    .item-filters select, .item-filters input { border: 1px solid #c5d0da; border-radius: 4px; padding: 6px 8px; background: #fff; min-width: 0; }
+    .item-filters .item-search { flex: 1 1 220px; }
+    #item-scope, #item-category { min-width: 150px; }
     .photo-drop { border: 1.5px dashed #8aa0b5; border-radius: 8px; padding: 22px 12px; text-align: center; background: #fff; color: #3d5163; }
     .photo-drop.over { border-color: #1c4d7a; background: #eef5fb; }
     .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
@@ -136,6 +162,7 @@
     .photo-card img { width: 100%; height: 110px; object-fit: cover; background: #eef2f5; border-radius: 4px; }
     .photo-card input { border: 1px solid #c5d0da; border-radius: 4px; padding: 4px 6px; font-size: 12px; }
     .photo-card .row { display: flex; justify-content: space-between; align-items: center; }
+    .photo-num { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; border-radius: 14px; background: #0d2744; color: #fff; font-size: 14px; }
     .photo-card button { width: auto; color: #b42318; }
   </style>
 </head>
@@ -295,9 +322,28 @@
     </section>
     <aside id="room-tree" class="room-tree"></aside>
     <section id="panel-items" class="side-panel" hidden>
-      <h2 id="items-title">Estimate Items</h2>
-      <p class="tree-empty" id="items-hint">Select a room. Included rooms take quantity from floor SF or perimeter LF.</p>
-      <label class="item-search">Catalog<input id="item-search" type="search" placeholder="Search our catalog" autocomplete="off"></label>
+      <div class="items-head">
+        <div>
+          <h2 id="items-title">Estimate Items</h2>
+          <p class="tree-empty" id="items-hint">Select a room. Included rooms take quantity from floor SF or perimeter LF.</p>
+        </div>
+        <button type="button" id="toggle-plan">Mostrar Plano</button>
+      </div>
+      <div class="item-filters">
+        <label>Scope
+          <select id="item-scope">
+            <option value="todos">Todos</option>
+            <option value="residencial">Residencial</option>
+            <option value="comercial">Comercial</option>
+          </select>
+        </label>
+        <label>Category
+          <select id="item-category"><option value="">Todas</option></select>
+        </label>
+        <label class="item-search">Search
+          <input id="item-search" type="search" placeholder="Name or code" autocomplete="off">
+        </label>
+      </div>
       <div class="cat-results" id="cat-results"></div>
       <div class="item-lines" id="item-lines"></div>
     </section>
@@ -2114,16 +2160,21 @@
       el.classList.toggle("bad", ok === false);
     }
     function showPanel(name) {
-      const wasParked = document.body.classList.contains("mode-client") || document.body.classList.contains("mode-photos");
+      const wasParked = document.body.classList.contains("mode-client")
+        || document.body.classList.contains("mode-photos")
+        || (document.body.classList.contains("mode-items") && !document.body.classList.contains("plan-open"));
       document.body.classList.remove("mode-sketch", "mode-items", "mode-client", "mode-photos");
       document.body.classList.add("mode-" + name);
+      if (name !== "items") document.body.classList.remove("plan-open");
       document.querySelectorAll(".rail-tabs button").forEach((btn) => btn.classList.toggle("on", btn.dataset.panel === name));
       document.getElementById("panel-client").hidden = name !== "client";
       document.getElementById("panel-items").hidden = name !== "items";
       document.getElementById("panel-photos").hidden = name !== "photos";
       document.getElementById("room-tree").hidden = name === "client" || name === "photos";
-      if (name !== "client" && name !== "photos" && wasParked) requestAnimationFrame(() => document.getElementById("fit").click());
-      if (name === "items") renderItems();
+      const planBtn = document.getElementById("toggle-plan");
+      if (planBtn) planBtn.textContent = document.body.classList.contains("plan-open") ? "Ocultar Plano" : "Mostrar Plano";
+      if (name === "sketch" && wasParked) requestAnimationFrame(() => document.getElementById("fit").click());
+      if (name === "items") { renderItems(); loadItemFacets(); }
       if (name === "photos") renderPhotos();
     }
     function refreshWorkspace() {
@@ -2218,13 +2269,62 @@
       }).join("");
       lines.innerHTML = `<table class="item-grid"><thead><tr><th>Act</th><th>Description</th><th>QTY</th><th>Unit</th><th>Price</th><th>Total</th><th></th></tr></thead><tbody>${body}</tbody></table>`;
     }
+    function categoryLabel(raw) {
+      const key = String(raw || "").trim().toUpperCase();
+      const known = {
+        FLR: "Flooring", FLOOR: "Flooring", FLOORING: "Flooring",
+        PNT: "Painting", PAINT: "Painting", PAINTING: "Painting",
+        DRY: "Drywall", DRYWALL: "Drywall",
+        PLM: "Plumbing", PLUMBING: "Plumbing",
+        ELE: "Electrical", ELEC: "Electrical", ELECTRICAL: "Electrical",
+        DEM: "Demolition", DEMO: "Demolition", DEMOLITION: "Demolition",
+        TRIM: "Trim / Baseboard", BASE: "Trim / Baseboard", BASEBOARD: "Trim / Baseboard",
+        INS: "Insulation", INSULATION: "Insulation",
+        TILE: "Tile", TIL: "Tile"
+      };
+      if (known[key]) return known[key];
+      return key.replace(/[_-]+/g, " ").toLowerCase().replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+    }
+    let facetsLoaded = false;
+    async function loadItemFacets() {
+      if (facetsLoaded) return;
+      const res = await fetch("/api/search-catalog?meta=facets", { credentials: "same-origin" });
+      if (!res.ok) return;
+      const data = await res.json();
+      const cats = Array.isArray(data.categorias) ? data.categorias.filter(Boolean) : [];
+      if (!cats.length && data.cargando) return;
+      const select = document.getElementById("item-category");
+      const current = select.value;
+      select.innerHTML = `<option value="">Todas</option>` + cats.map((cat) => `<option value="${escAttr(cat)}">${escAttr(categoryLabel(cat))}</option>`).join("");
+      if (current && [...select.options].some((opt) => opt.value === current)) select.value = current;
+      facetsLoaded = true;
+    }
+    function catalogQuery() {
+      return {
+        q: document.getElementById("item-search").value.trim(),
+        scope: document.getElementById("item-scope").value,
+        category: document.getElementById("item-category").value
+      };
+    }
     async function buscarCatalogo(q) {
       const box = document.getElementById("cat-results");
-      if (!q || q.trim().length < 2) { box.innerHTML = ""; return; }
-      const res = await fetch("/api/search-catalog?q=" + encodeURIComponent(q.trim()) + "&idioma=en", { credentials: "same-origin" });
+      const filters = catalogQuery();
+      const query = (q == null ? filters.q : String(q)).trim();
+      if (query.length < 2 && !filters.category) { box.innerHTML = ""; return; }
+      const params = new URLSearchParams({ q: query, idioma: "en" });
+      if (filters.category) params.set("categoria", filters.category);
+      if (filters.scope && filters.scope !== "todos") params.set("ambito", filters.scope);
+      const res = await fetch("/api/search-catalog?" + params.toString(), { credentials: "same-origin" });
       if (!res.ok) { box.innerHTML = ""; return; }
       const data = await res.json();
-      const items = (data.items || []).filter((item) => item && (item.codigo || item.code)).slice(0, 8);
+      const scope = filters.scope;
+      const items = (data.items || []).filter((item) => {
+        if (!item || !(item.codigo || item.code)) return false;
+        const ambito = String(item.ambito || "ambos");
+        if (scope === "residencial") return ambito !== "comercial";
+        if (scope === "comercial") return ambito !== "residencial";
+        return true;
+      }).slice(0, 12);
       box.innerHTML = items.map((item, index) => {
         const code = item.codigo || item.code;
         const desc = item.descripcion || item.desc || item.nombre || "";
@@ -2446,6 +2546,14 @@
       const q = ev.target.value;
       searchTimer = setTimeout(() => buscarCatalogo(q), 250);
     });
+    document.getElementById("item-scope").addEventListener("change", () => buscarCatalogo());
+    document.getElementById("item-category").addEventListener("change", () => buscarCatalogo());
+    document.getElementById("toggle-plan").addEventListener("click", () => {
+      const open = !document.body.classList.contains("plan-open");
+      document.body.classList.toggle("plan-open", open);
+      document.getElementById("toggle-plan").textContent = open ? "Ocultar Plano" : "Mostrar Plano";
+      if (open) requestAnimationFrame(() => document.getElementById("fit").click());
+    });
     document.getElementById("cat-results").addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-cat]");
       const items = document.getElementById("cat-results")._items || [];
@@ -2464,7 +2572,7 @@
       grid.innerHTML = docPhotos.map((photo, index) => (
         `<article class="photo-card" draggable="true" data-photo="${escAttr(photo.id)}">` +
         `<img src="${escAttr(photo.url)}" alt="">` +
-        `<div class="row"><b>${index + 1}</b><button type="button" data-del="${escAttr(photo.id)}">Delete</button></div>` +
+        `<div class="row"><b class="photo-num">${index + 1}</b><button type="button" data-del="${escAttr(photo.id)}">Delete</button></div>` +
         `<input data-cap="${escAttr(photo.id)}" type="text" maxlength="240" placeholder="Description" value="${escAttr(photo.caption || "")}">` +
         `</article>`
       )).join("");
