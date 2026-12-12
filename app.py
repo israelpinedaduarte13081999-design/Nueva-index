@@ -9973,6 +9973,57 @@ def api_guardar_proyecto(doc_id):
     })
 
 
+def _nombre_pdf_seguro(filename):
+    nombre = re.sub(r"[^A-Za-z0-9._#-]+", "_", str(filename or "")).strip("._")
+    nombre = re.sub(r"_+", "_", nombre)
+    if nombre.lower().endswith(".pdf"):
+        nombre = nombre[:-4].strip("._")
+    return (nombre[:140] or "Documento") + ".pdf"
+
+
+@app.route("/api/proyecto/<doc_id>/vista-previa", methods=["POST"])
+def api_vista_previa_proyecto(doc_id):
+    ident = str(doc_id or "").strip()
+    if not _es_uuid(ident):
+        return jsonify({"error": "Document not found."}), 404
+    contratista, error = _exigir_contratista()
+    if error:
+        return error
+    if not _acceso_permitido(contratista):
+        return _respuesta_prueba_expirada()
+    try:
+        row = obtener_historial_tenant(contratista, ident)
+    except Exception as err:
+        print(f"--> vista previa: {err}")
+        return _respuesta_tenant(err)
+    if not row:
+        return jsonify({"error": "Document not found."}), 404
+    body = request.get_json(silent=True) or {}
+    body = dict(body)
+    body["id"] = ident
+    if not body.get("folio"):
+        body["folio"] = row.get("folio")
+    fila = _fila_historial_desde_body(body)
+    fila["id"] = ident
+    fila["contratista_id"] = row.get("contratista_id")
+    if row.get("fecha") and not fila.get("fecha"):
+        fila["fecha"] = row.get("fecha")
+    try:
+        html = _html_documento_pdf(fila, contratista)
+    except Exception as err:
+        print(f"--> vista previa render: {err}")
+        return jsonify({"error": "Could not build the preview."}), 500
+    pantalla = (
+        "<style>@media screen{body{background:#f4f7fa;margin:0;padding:18px;}"
+        ".room-sheet,.recap-sheet,.photo-sheet,.sketch-sheet{break-before:auto;page-break-before:auto;"
+        "margin:18px auto 0;max-width:8.5in;background:#fff;padding:16px 18px 22px;"
+        "border:1px solid #d5dee6;}}</style>"
+    )
+    if "</head>" in html:
+        html = html.replace("</head>", pantalla + "</head>", 1)
+    return Response(html, mimetype="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
+
+
 BUCKET_FOTOS = "project_photos"
 
 
@@ -15870,7 +15921,10 @@ def api_download_pdf(doc_id):
     except Exception as err:
         print(f"--> download_pdf render: {err}")
         return jsonify({"error": "Could not generate the PDF."}), 500
-    filename = _nombre_pdf_adjunto(row.get("tipo"), row.get("folio")) or "Documento.pdf"
+    pedido = str(request.args.get("filename") or "").strip()
+    snapshot = row.get("snapshot") if isinstance(row.get("snapshot"), dict) else {}
+    guardado = str(snapshot.get("pdfFilename") or snapshot.get("pdf_filename") or "").strip()
+    filename = _nombre_pdf_seguro(pedido or guardado or _nombre_pdf_adjunto(row.get("tipo"), row.get("folio")) or "Documento.pdf")
     return _respuesta_pdf_adjunto(pdf_bytes, filename)
 
 

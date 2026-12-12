@@ -215,7 +215,7 @@
       {% if d.direccion %}<div>{{ d.direccion }}</div>{% endif %}
       {% if d.cliente_telefono %}<div class="muted">{{ d.cliente_telefono }}</div>{% endif %}
       {% if d.cliente_email %}<div class="muted">{{ d.cliente_email }}</div>{% endif %}
-      {% if d.folio %}<div class="muted">Estimate: {{ d.folio }}</div>{% endif %}
+      {% if d.folio %}<div class="muted">{{ "Invoice" if es_invoice else "Estimate" }}: {{ d.folio }}</div>{% endif %}
     </div>
     <div class="head-right">
       <div class="muted">{{ d.tipo_label or "Estimate" }}</div>
@@ -446,6 +446,7 @@
   <section class="recap-sheet">
     <h2>Recap by Category</h2>
     <div class="totales" style="width:280px;margin-left:auto;">
+      <div class="fila"><span>Subtotal</span><strong>{{ d.subtotal_txt or "$0.00" }}</strong></div>
       <div class="fila"><span>Overhead (10%)</span><strong>{{ d.overhead_txt or "$0.00" }}</strong></div>
       <div class="fila"><span>Profit (10%)</span><strong>{{ d.profit_txt or "$0.00" }}</strong></div>
       <div class="fila grand"><span>Grand Total</span><strong>{{ d.grand_txt or d.total_txt or "—" }}</strong></div>

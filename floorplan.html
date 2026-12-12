@@ -74,6 +74,8 @@
     .rail-tabs button.on, .rail-tabs button:hover { background: #1c4d7a; color: #fff; }
     .rail-actions { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
     .rail-actions button { border: 0; border-radius: 6px; padding: 9px 10px; font-weight: 700; }
+    #open-preview { background: #16365c; color: #fff; }
+    #open-preview.on { background: #1c4d7a; }
     #save-estimate { background: #f0a04a; color: #1c2833; }
     #save-invoice { background: #1f7a4d; color: #fff; }
     #export-pdf { background: #24517a; color: #fff; }
@@ -136,8 +138,18 @@
     .item-desc { line-height: 1.3; }
     .note-btn { width: auto; margin-top: 4px; padding: 0; background: none; color: #1c4d7a; font-size: 11px; }
     .item-grid textarea { min-height: 52px; margin-top: 4px; resize: vertical; }
-    body.mode-client .room-tree, body.mode-photos .room-tree { display: none; }
-    body.mode-client .stage, body.mode-photos .stage { display: none; }
+    body.mode-client .room-tree, body.mode-photos .room-tree, body.mode-preview .room-tree { display: none; }
+    body.mode-client .stage, body.mode-photos .stage, body.mode-preview .stage { display: none; }
+    body.mode-preview #panel-preview { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: #e8eef3; }
+    .preview-bar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #fff; border-bottom: 1px solid #d5dee6; }
+    .preview-bar button { width: auto; }
+    #preview-download, #pdf-name-ok { background: #16324f; color: #fff; }
+    .preview-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
+    #preview-status { color: #5d6b78; font-size: 12px; }
+    .pdf-name-card label { display: grid; gap: 6px; margin-top: 12px; font-size: 12px; color: #526170; }
+    .pdf-name-card input { border: 1px solid #c5d0da; border-radius: 4px; padding: 8px 10px; font-size: 14px; }
+    .pdf-name-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    .pdf-name-actions button { width: auto; }
     body.mode-client #panel-client, body.mode-photos #panel-photos {
       flex: 1; width: auto; max-width: none; min-height: 0; overflow: auto;
     }
@@ -178,6 +190,7 @@
       <button type="button" data-panel="photos">Photos</button>
     </nav>
     <div class="rail-actions">
+      <button type="button" id="open-preview">Vista Previa</button>
       <button type="button" id="save-estimate">Guardar Estimado</button>
       <button type="button" id="save-invoice">Guardar como Factura Directa</button>
       <button type="button" id="export-pdf">Exportar PDF</button>
@@ -285,6 +298,18 @@
     <button type="button" data-act="anchor">Anclar</button>
     <button type="button" class="danger" data-act="delete">Borrar</button>
   </div>
+  <div class="room-vars" id="pdf-name" hidden>
+    <div class="room-vars-card pdf-name-card" role="dialog" aria-labelledby="pdf-name-title">
+      <h2 id="pdf-name-title">Exportar PDF</h2>
+      <label>Nombre del archivo PDF
+        <input id="pdf-name-input" type="text" autocomplete="off" spellcheck="false">
+      </label>
+      <div class="pdf-name-actions">
+        <button type="button" id="pdf-name-cancel">Cancelar</button>
+        <button type="button" id="pdf-name-ok">Guardar y Descargar PDF</button>
+      </div>
+    </div>
+  </div>
   <div class="room-vars" id="room-vars" hidden>
     <div class="room-vars-card" role="dialog" aria-labelledby="room-vars-title">
       <header>
@@ -346,6 +371,14 @@
       </div>
       <div class="cat-results" id="cat-results"></div>
       <div class="item-lines" id="item-lines"></div>
+    </section>
+    <section id="panel-preview" hidden>
+      <div class="preview-bar">
+        <button type="button" id="preview-back">Seguir Editando</button>
+        <button type="button" id="preview-download">Descargar PDF</button>
+        <span id="preview-status"></span>
+      </div>
+      <iframe id="preview-frame" class="preview-frame" title="Vista previa del documento"></iframe>
     </section>
     <section id="panel-photos" class="side-panel" hidden>
       <h2>Photos</h2>
@@ -1750,6 +1783,18 @@
     document.getElementById("save-estimate").addEventListener("click", () => guardarProyecto("estimate"));
     document.getElementById("save-invoice").addEventListener("click", () => guardarProyecto("invoice"));
     document.getElementById("export-pdf").addEventListener("click", exportarPdf);
+    document.getElementById("open-preview").addEventListener("click", () => showPanel("preview"));
+    document.getElementById("preview-back").addEventListener("click", () => showPanel(lastPanel || "sketch"));
+    document.getElementById("preview-download").addEventListener("click", openPdfNameModal);
+    document.getElementById("pdf-name-cancel").addEventListener("click", () => { document.getElementById("pdf-name").hidden = true; });
+    document.getElementById("pdf-name-ok").addEventListener("click", descargarPdfNombrado);
+    document.getElementById("pdf-name-input").addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); descargarPdfNombrado(); }
+      if (ev.key === "Escape") { ev.preventDefault(); document.getElementById("pdf-name").hidden = true; }
+    });
+    document.getElementById("pdf-name").addEventListener("pointerdown", (ev) => {
+      if (ev.target.id === "pdf-name") document.getElementById("pdf-name").hidden = true;
+    });
     document.getElementById("zoom-in").addEventListener("click", () => { view.w *= 0.85; view.h *= 0.85; applyView(); });
     document.getElementById("zoom-out").addEventListener("click", () => { view.w *= 1.15; view.h *= 1.15; applyView(); });
     document.getElementById("fit").addEventListener("click", () => {
@@ -1992,6 +2037,8 @@
       }
       if (ev.key === "Escape") {
         ev.preventDefault();
+        const pdfName = document.getElementById("pdf-name");
+        if (pdfName && !pdfName.hidden) { pdfName.hidden = true; return; }
         const vars = document.getElementById("room-vars");
         if (vars && !vars.hidden) { vars.hidden = true; return; }
         stopDrawing();
@@ -2304,6 +2351,8 @@
     let docClient = {};
     let docClaim = {};
     let docFolio = {{ folio|tojson }};
+    let docPdfName = "";
+    let lastPanel = "sketch";
     let docTipo = {{ tipo|tojson }} || "estimate";
     let docContractor = "general";
     function money(n) { return Number(n || 0).toLocaleString("en-US", { style: "currency", currency: "USD" }); }
@@ -2403,22 +2452,28 @@
       el.classList.toggle("bad", ok === false);
     }
     function showPanel(name) {
+      const current = ["items", "client", "photos", "preview"].find((mode) => document.body.classList.contains("mode-" + mode)) || "sketch";
+      if (current !== "preview") lastPanel = current;
       const wasParked = document.body.classList.contains("mode-client")
         || document.body.classList.contains("mode-photos")
+        || document.body.classList.contains("mode-preview")
         || (document.body.classList.contains("mode-items") && !document.body.classList.contains("plan-open"));
-      document.body.classList.remove("mode-sketch", "mode-items", "mode-client", "mode-photos");
+      document.body.classList.remove("mode-sketch", "mode-items", "mode-client", "mode-photos", "mode-preview");
       document.body.classList.add("mode-" + name);
       if (name !== "items") document.body.classList.remove("plan-open");
       document.querySelectorAll(".rail-tabs button").forEach((btn) => btn.classList.toggle("on", btn.dataset.panel === name));
+      document.getElementById("open-preview").classList.toggle("on", name === "preview");
       document.getElementById("panel-client").hidden = name !== "client";
       document.getElementById("panel-items").hidden = name !== "items";
       document.getElementById("panel-photos").hidden = name !== "photos";
-      document.getElementById("room-tree").hidden = name === "client" || name === "photos";
+      document.getElementById("panel-preview").hidden = name !== "preview";
+      document.getElementById("room-tree").hidden = name === "client" || name === "photos" || name === "preview";
       const planBtn = document.getElementById("toggle-plan");
       if (planBtn) planBtn.textContent = document.body.classList.contains("plan-open") ? "Ocultar Plano" : "Mostrar Plano";
       if (name === "sketch" && wasParked) requestAnimationFrame(() => document.getElementById("fit").click());
       if (name === "items") { renderItems(); loadItemFacets(); }
       if (name === "photos") renderPhotos();
+      if (name === "preview") cargarVistaPrevia();
     }
     function refreshWorkspace() {
       syncQuantities();
@@ -2629,6 +2684,7 @@
           areas: docAreas,
           sketch_data: plan,
           photos: docPhotos,
+          pdfFilename: docPdfName,
           contratista: docContractor,
           claimNumber: docClaim.claimNumber,
           policyNumber: docClaim.policyNumber,
@@ -2663,17 +2719,66 @@
       toast(data.message || "Saved.");
       return data;
     }
-    async function exportarPdf() {
-      const saved = await guardarProyecto(docTipo === "invoice" ? "invoice" : "estimate");
-      if (!saved) return;
-      const res = await fetch("/api/download_pdf/" + encodeURIComponent(DOC), { credentials: "same-origin" });
+    function suggestedPdfName() {
+      const street = String((docClient && docClient.street) || "").trim();
+      const client = String((docClient && docClient.name) || "").trim();
+      const base = (street || client || "Project").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+      const folio = String(docFolio || "document").replace(/[^A-Za-z0-9#-]+/g, "");
+      return (base ? base + "_" : "") + folio;
+    }
+    function pdfFileName(raw) {
+      let name = String(raw || "").trim().replace(/\.pdf$/i, "");
+      name = name.replace(/[^A-Za-z0-9._#-]+/g, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "");
+      if (!name) name = suggestedPdfName() || "document";
+      return name.slice(0, 140) + ".pdf";
+    }
+    function openPdfNameModal() {
+      readClaim();
+      const input = document.getElementById("pdf-name-input");
+      const remembered = String(docPdfName || "").replace(/\.pdf$/i, "");
+      input.value = remembered || suggestedPdfName();
+      document.getElementById("pdf-name").hidden = false;
+      input.focus();
+      input.select();
+    }
+    async function cargarVistaPrevia() {
+      const status = document.getElementById("preview-status");
+      const frame = document.getElementById("preview-frame");
+      status.textContent = "Building preview…";
+      frame.removeAttribute("srcdoc");
+      const res = await fetch("/api/proyecto/" + encodeURIComponent(DOC) + "/vista-previa", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "Accept": "text/html" },
+        body: JSON.stringify(snapshotProyecto(docTipo === "invoice" ? "invoice" : "estimate"))
+      });
+      if (!res.ok) {
+        status.textContent = "Could not build the preview.";
+        return;
+      }
+      frame.srcdoc = await res.text();
+      status.textContent = "";
+    }
+    async function descargarPdfNombrado() {
+      const name = pdfFileName(document.getElementById("pdf-name-input").value);
+      docPdfName = name;
+      document.getElementById("pdf-name").hidden = true;
+      if (!LOCKED) {
+        const saved = await guardarProyecto(docTipo === "invoice" ? "invoice" : "estimate");
+        if (!saved) return;
+      }
+      const res = await fetch("/api/download_pdf/" + encodeURIComponent(DOC) + "?filename=" + encodeURIComponent(name), { credentials: "same-origin" });
       if (!res.ok) { toast("Could not export the PDF.", false); return; }
       const blob = await res.blob();
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.download = (docFolio || "document") + ".pdf";
+      link.download = name;
       link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 4000);
       toast("PDF downloaded.");
+    }
+    async function exportarPdf() {
+      openPdfNameModal();
     }
     document.querySelectorAll(".rail-tabs button").forEach((btn) => btn.addEventListener("click", () => showPanel(btn.dataset.panel)));
     function openRoomVariables(roomId) {
@@ -2912,6 +3017,7 @@
         };
         docAreas = Array.isArray(data.areas) && data.areas.length ? data.areas : (Array.isArray(snap.areas) ? snap.areas : []);
         docPhotos = Array.isArray(data.photos) ? data.photos : (Array.isArray(snap.photos) ? snap.photos : []);
+        docPdfName = String(snap.pdfFilename || snap.pdf_filename || "");
         document.getElementById("mode-label").textContent = docTipo;
         fillClaim();
         refreshWorkspace();
