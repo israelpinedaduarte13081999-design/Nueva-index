@@ -1,4 +1,4 @@
-export { formatFtIn, polygonArea, polygonPerimeter, edgesOf, pointOnEdge, bboxOf, rectanglePoints } from "./src/geometry.js";
+export { formatFtIn, polygonArea, polygonPerimeter, edgesOf, pointOnEdge, bboxOf, rectanglePoints, splitPolygon } from "./src/geometry.js";
 export { takeoffRoom, quantityFromSource, lineItemsForRoom } from "./src/takeoff.js";
 export { normalizeProject, englishLabel } from "./src/model.js";
 export {
