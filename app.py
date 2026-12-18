@@ -9926,6 +9926,11 @@ def api_guardar_proyecto(doc_id):
         folio = _siguiente_folio_tenant(contratista, "EST")
     snapshot = body.get("snapshot") if isinstance(body.get("snapshot"), dict) else {}
     snapshot = dict(snapshot)
+    previo = _json_campo(row.get("snapshot"), {}) or {}
+    if isinstance(previo, dict) and "projectTitle" not in snapshot and "project_title" not in snapshot:
+        titulo_previo = str(previo.get("projectTitle") or previo.get("project_title") or "").strip()
+        if titulo_previo:
+            snapshot["projectTitle"] = titulo_previo
     areas = body.get("areas") if isinstance(body.get("areas"), list) else snapshot.get("areas") or []
     sketch = _sketch_data_normalizado(body.get("sketch_data") if "sketch_data" in body else snapshot.get("sketch_data"))
     snapshot["docMode"] = modo
@@ -10246,6 +10251,342 @@ def api_borrar_foto_proyecto(doc_id, photo_id):
         print(f"--> fotos guardar: {err}")
         return _respuesta_tenant(err)
     return jsonify({"ok": True, "photos": fotos})
+
+
+def _modo_proyecto(valor):
+    tipo = str(valor or "estimate").strip().lower()
+    if tipo in ("invoice", "factura", "direct", "directa"):
+        return "invoice"
+    return "estimate"
+
+
+def _titulo_proyecto(vista):
+    snap = vista.get("snapshot") if isinstance(vista.get("snapshot"), dict) else {}
+    cliente = vista.get("cliente") if isinstance(vista.get("cliente"), dict) else {}
+    titulo = str(snap.get("projectTitle") or snap.get("project_title") or "").strip()
+    calle = str(cliente.get("street") or "").strip()
+    nombre = str(cliente.get("name") or vista.get("clienteNombre") or "").strip()
+    return titulo or calle or nombre or "Sin nombre"
+
+
+def _direccion_proyecto(vista):
+    cliente = vista.get("cliente") if isinstance(vista.get("cliente"), dict) else {}
+    partes = [cliente.get("street"), cliente.get("city"), cliente.get("state"), cliente.get("zip")]
+    return ", ".join(str(parte).strip() for parte in partes if str(parte or "").strip())
+
+
+def _sketch_para_miniatura(sketch):
+    plano = _sketch_data_normalizado(sketch)
+    return {
+        "rooms": plano.get("rooms") or [],
+        "fixtures": plano.get("fixtures") or [],
+        "walls": plano.get("walls") or [],
+        "level": plano.get("level") or "Main Level",
+        "sketch_title": plano.get("sketch_title") or "SKETCH1",
+        "height_ft": plano.get("height_ft") or 8,
+        "wall_thickness_ft": plano.get("wall_thickness_ft") or 0.333333,
+    }
+
+
+def _tarjeta_proyecto(row):
+    vista = documento_desde_fila_historial(row)
+    sketch = _sketch_para_miniatura(vista.get("sketch_data"))
+    crudo = str(vista.get("tipo") or "").strip().lower()
+    tipo = "contract" if crudo in ("contract", "contrato") else _modo_proyecto(crudo)
+    etiquetas = {"estimate": "Estimado", "invoice": "Factura Directa", "contract": "Contrato"}
+    try:
+        total_num = float(vista.get("total") or 0)
+    except (TypeError, ValueError):
+        total_num = 0.0
+    return {
+        "id": vista.get("id"),
+        "folio": vista.get("folio") or "",
+        "tipo": tipo,
+        "tipo_label": etiquetas.get(tipo, "Estimado"),
+        "titulo": _titulo_proyecto(vista),
+        "direccion": _direccion_proyecto(vista),
+        "total": round(total_num, 2),
+        "total_txt": f"${total_num:,.2f}",
+        "updated_at": row.get("updated_at") or vista.get("updated_at") or "",
+        "created_at": row.get("created_at") or "",
+        "rooms": len(sketch.get("rooms") or []),
+        "photos": len(_photos_desde_row(row)),
+        "locked": bool(_documento_inmutable(row)),
+        "sketch": sketch,
+    }
+
+
+def _proyecto_o_error(doc_id):
+    ident = str(doc_id or "").strip()
+    if not _es_uuid(ident):
+        return None, None, (jsonify({"error": "Document not found."}), 404)
+    contratista, error = _exigir_contratista()
+    if error:
+        return None, None, error
+    if not _acceso_permitido(contratista):
+        return None, None, _respuesta_prueba_expirada()
+    try:
+        row = obtener_historial_tenant(contratista, ident)
+    except Exception as err:
+        print(f"--> proyectos: {err}")
+        return None, None, _respuesta_tenant(err)
+    if not row:
+        return None, None, (jsonify({"error": "Document not found."}), 404)
+    return contratista, row, None
+
+
+def _actualizar_proyecto_propio(sb, contratista, ident, campos):
+    cid = str((contratista or {}).get("id") or "").strip()
+    uid = str((contratista or {}).get("user_id") or "").strip()
+
+    def _run(payload, filtrar_uid):
+        query = sb.table(TABLA_HISTORIAL).update(payload).eq("id", ident).eq("contratista_id", cid)
+        if filtrar_uid and _es_uuid(uid):
+            query = query.or_(f"user_id.eq.{uid},user_id.is.null")
+        return query.execute()
+
+    try:
+        return _run(campos, True)
+    except Exception as err:
+        if _es_error_columna_user_id(err) or ("user_id" in campos and _marcar_sin_user_id(err)):
+            limpio = dict(campos)
+            limpio.pop("user_id", None)
+            return _run(limpio, False)
+        raise
+
+
+def _borrar_proyecto_propio(sb, contratista, ident):
+    cid = str((contratista or {}).get("id") or "").strip()
+    uid = str((contratista or {}).get("user_id") or "").strip()
+
+    def _run(filtrar_uid):
+        query = sb.table(TABLA_HISTORIAL).delete().eq("id", ident).eq("contratista_id", cid)
+        if filtrar_uid and _es_uuid(uid):
+            query = query.or_(f"user_id.eq.{uid},user_id.is.null")
+        return query.execute()
+
+    try:
+        return _run(True)
+    except Exception as err:
+        if _es_error_columna_user_id(err):
+            _marcar_sin_user_id(err)
+            return _run(False)
+        raise
+
+
+def _copiar_fotos_proyecto(sb, contratista, destino_id, fotos):
+    copias = []
+    if sb is None:
+        return copias
+    _asegurar_bucket_fotos(sb)
+    prefijo = _foto_prefijo(contratista, destino_id)
+    for foto in fotos or []:
+        path = str((foto or {}).get("path") or "")
+        if not path:
+            continue
+        try:
+            data = sb.storage.from_(BUCKET_FOTOS).download(path)
+        except Exception as err:
+            print(f"--> foto copiar: {err}")
+            continue
+        if isinstance(data, str):
+            data = data.encode("utf-8", errors="ignore")
+        if not isinstance(data, (bytes, bytearray)) or not data:
+            continue
+        ext = ".png" if path.lower().endswith(".png") else ".jpg"
+        nuevo_path = f"{prefijo}/{uuid.uuid4().hex}{ext}"
+        tipo = "image/png" if ext == ".png" else "image/jpeg"
+        try:
+            sb.storage.from_(BUCKET_FOTOS).upload(
+                nuevo_path, bytes(data), file_options={"content-type": tipo, "upsert": "true"}
+            )
+        except Exception as err:
+            print(f"--> foto copiar upload: {err}")
+            continue
+        copias.append({
+            "id": uuid.uuid4().hex,
+            "path": nuevo_path,
+            "url": _url_publica_foto(sb, nuevo_path),
+            "name": str(foto.get("name") or "")[:180],
+            "caption": str(foto.get("caption") or "")[:240],
+        })
+    return copias
+
+
+@app.route("/proyectos")
+def vista_proyectos():
+    contratista, error = _exigir_contratista()
+    if error:
+        return redirect("/login")
+    return render_template("proyectos/biblioteca.html")
+
+
+@app.route("/api/proyectos", methods=["GET", "POST"])
+def api_proyectos():
+    contratista, error = _exigir_contratista()
+    if error:
+        return error
+    if request.method == "GET":
+        try:
+            rows = listar_historial_tenant(contratista)
+        except Exception as err:
+            print(f"--> proyectos lista: {err}")
+            return _respuesta_tenant(err)
+        tarjetas = [_tarjeta_proyecto(row) for row in rows if _historial_visible_para(row, contratista)]
+        return jsonify({"items": tarjetas})
+    if not _acceso_permitido(contratista):
+        return _respuesta_prueba_expirada()
+    folio = _siguiente_folio_tenant(contratista, "EST")
+    cliente = {"name": "", "email": "", "phone": "", "street": "", "city": "", "state": "", "zip": ""}
+    sketch = _sketch_data_normalizado(None)
+    body = {
+        "folio": folio,
+        "tipo": "estimate",
+        "docMode": "estimate",
+        "total": 0,
+        "cliente": cliente,
+        "areas": [],
+        "items": [],
+        "photos": [],
+        "sketch_data": sketch,
+        "estado": "pending",
+        "snapshot": {
+            "docMode": "estimate",
+            "quote": folio,
+            "projectTitle": "Nuevo proyecto",
+            "client": cliente,
+            "areas": [],
+            "photos": [],
+            "sketch_data": sketch,
+        },
+    }
+    try:
+        guardado = guardar_historial_tenant(contratista, _fila_historial_desde_body(body))
+    except Exception as err:
+        print(f"--> proyectos crear: {err}")
+        return _respuesta_tenant(err)
+    if not isinstance(guardado, dict) or not guardado.get("id"):
+        return jsonify({"error": "No se pudo crear el proyecto."}), 500
+    return jsonify({"ok": True, "id": guardado.get("id"), "folio": guardado.get("folio") or folio})
+
+
+@app.route("/api/proyectos/<doc_id>", methods=["PATCH", "DELETE"])
+def api_proyecto_meta(doc_id):
+    contratista, row, error = _proyecto_o_error(doc_id)
+    if error:
+        return error
+    ident = str(row.get("id") or "").strip()
+    if request.method == "DELETE":
+        if _documento_inmutable(row):
+            return jsonify({"error": "Este documento está firmado o pagado y no se puede eliminar."}), 409
+        sb = _supabase_client()
+        if sb is None:
+            return jsonify({"error": "Supabase no configurado"}), 503
+        prefijo = _foto_prefijo(contratista, ident) + "/"
+        paths = [str(foto.get("path") or "") for foto in _photos_desde_row(row) if str(foto.get("path") or "").startswith(prefijo)]
+        try:
+            borrado = _borrar_proyecto_propio(sb, contratista, ident)
+        except Exception as err:
+            print(f"--> proyectos borrar: {err}")
+            return _respuesta_tenant(err)
+        if not list(getattr(borrado, "data", None) or []):
+            return jsonify({"error": "Document not found."}), 404
+        if paths:
+            try:
+                sb.storage.from_(BUCKET_FOTOS).remove(paths)
+            except Exception as err:
+                print(f"--> proyectos fotos: {err}")
+        return jsonify({"ok": True, "id": ident})
+    if _documento_inmutable(row):
+        return jsonify({"error": "Este documento está firmado o pagado y no se puede modificar."}), 409
+    body = request.get_json(silent=True) or {}
+    vista = documento_desde_fila_historial(row)
+    snapshot = dict(vista.get("snapshot") or {})
+    campos = {"updated_at": datetime.now(timezone.utc).isoformat()}
+    uid = str((contratista or {}).get("user_id") or "").strip()
+    if _es_uuid(uid) and not str(row.get("user_id") or "").strip():
+        campos["user_id"] = uid
+    if "titulo" in body or "nombre" in body:
+        titulo = str(body.get("titulo") if "titulo" in body else body.get("nombre") or "").strip()[:180]
+        snapshot["projectTitle"] = titulo
+        campos["snapshot"] = snapshot
+    if "tipo" in body:
+        modo = _modo_proyecto(body.get("tipo"))
+        folio = str(vista.get("folio") or "").strip()
+        if modo == "invoice" and not folio.upper().startswith("INV-"):
+            folio = _siguiente_folio_tenant(contratista, "INV")
+        elif modo == "estimate" and folio.upper().startswith("INV-"):
+            folio = _siguiente_folio_tenant(contratista, "EST")
+        snapshot["docMode"] = modo
+        snapshot["quote"] = folio
+        campos["tipo"] = modo
+        campos["folio"] = folio
+        campos["snapshot"] = snapshot
+    if len(campos) == 1 and "user_id" not in campos:
+        return jsonify(_tarjeta_proyecto(row))
+    sb = _supabase_client()
+    if sb is None:
+        return jsonify({"error": "Supabase no configurado"}), 503
+    try:
+        actualizado = _actualizar_proyecto_propio(sb, contratista, ident, campos)
+        if not list(getattr(actualizado, "data", None) or []):
+            return jsonify({"error": "Document not found."}), 404
+        fresco = obtener_historial_tenant(contratista, ident) or row
+    except Exception as err:
+        print(f"--> proyectos meta: {err}")
+        return _respuesta_tenant(err)
+    return jsonify(_tarjeta_proyecto(fresco))
+
+
+@app.route("/api/proyectos/<doc_id>/duplicar", methods=["POST"])
+def api_proyecto_duplicar(doc_id):
+    contratista, row, error = _proyecto_o_error(doc_id)
+    if error:
+        return error
+    vista = documento_desde_fila_historial(row)
+    modo = _modo_proyecto(vista.get("tipo"))
+    if str(vista.get("tipo") or "").strip().lower() in ("contract", "contrato"):
+        modo = "estimate"
+    folio = _siguiente_folio_tenant(contratista, "INV" if modo == "invoice" else "EST")
+    cliente = vista.get("cliente") if isinstance(vista.get("cliente"), dict) else {}
+    snapshot = dict(vista.get("snapshot") or {})
+    snapshot.pop("firmas", None)
+    snapshot.pop("pdfFilename", None)
+    snapshot.pop("pdf_filename", None)
+    snapshot["photos"] = []
+    snapshot["docMode"] = modo
+    snapshot["quote"] = folio
+    snapshot["projectTitle"] = (_titulo_proyecto(vista) + " copy")[:180]
+    body = {
+        "folio": folio,
+        "tipo": modo,
+        "docMode": modo,
+        "total": vista.get("total") or 0,
+        "cliente": cliente,
+        "areas": vista.get("areas") or [],
+        "items": vista.get("items") or [],
+        "photos": [],
+        "sketch_data": _sketch_data_normalizado(vista.get("sketch_data")),
+        "estado": "pending",
+        "notas": vista.get("notas") or "",
+        "terminos": vista.get("terminos") or "",
+        "firmas": {},
+        "snapshot": snapshot,
+    }
+    try:
+        guardado = guardar_historial_tenant(contratista, _fila_historial_desde_body(body))
+    except Exception as err:
+        print(f"--> proyectos duplicar: {err}")
+        return _respuesta_tenant(err)
+    if not isinstance(guardado, dict) or not guardado.get("id"):
+        return jsonify({"error": "No se pudo duplicar el proyecto."}), 500
+    fotos = _copiar_fotos_proyecto(_supabase_client(), contratista, guardado.get("id"), _photos_desde_row(row))
+    if fotos:
+        try:
+            _guardar_lista_fotos(contratista, guardado, fotos)
+        except Exception as err:
+            print(f"--> proyectos duplicar fotos: {err}")
+    return jsonify({"ok": True, "id": guardado.get("id"), "folio": guardado.get("folio") or folio})
 
 
 @app.route("/proyecto/<doc_id>/sketch")

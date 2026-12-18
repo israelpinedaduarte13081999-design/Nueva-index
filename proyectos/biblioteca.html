@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mis Proyectos</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: #eef3f7; color: #1c2833; font-family: "Segoe UI", Arial, sans-serif; }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:disabled { opacity: .45; cursor: default; }
+    [hidden] { display: none !important; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 18px 28px; background: #0d2744; color: #fff; }
+    .brand { margin: 0; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #9fb4c9; }
+    header h1 { margin: 4px 0 0; font-size: 26px; font-weight: 700; }
+    header a { color: #9fb4c9; font-size: 13px; }
+    #nuevo { background: #f0a04a; color: #1c2833; border: 0; border-radius: 8px; padding: 10px 14px; font-weight: 750; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 16px 28px 0; }
+    #q { flex: 1 1 240px; border: 1px solid #c5d0da; border-radius: 8px; padding: 10px 12px; background: #fff; }
+    .filters { display: flex; gap: 6px; }
+    .filters button { border: 1px solid #c5d0da; background: #fff; border-radius: 999px; padding: 7px 12px; }
+    .filters button.on { background: #0d2744; color: #fff; border-color: #0d2744; }
+    #count { color: #5d6b78; font-size: 13px; }
+    #status { margin: 12px 28px 0; color: #8a5a00; }
+    #status.bad { color: #b42318; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; padding: 16px 28px 40px; }
+    .card { background: #fff; border: 1px solid #d5dee6; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; box-shadow: 0 8px 20px rgba(13, 39, 68, .05); }
+    .thumb { height: 168px; background: #f7fafc; border-bottom: 1px solid #e1e8ef; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .thumb svg { max-width: 92%; max-height: 150px; width: auto; height: auto; }
+    .thumb .empty { color: #8aa0b5; font-size: 13px; }
+    .body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .title { margin: 0; font-size: 16px; line-height: 1.3; }
+    .address, .meta { margin: 0; color: #5d6b78; font-size: 13px; }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .folio { font-weight: 750; color: #16324f; }
+    .badge { border-radius: 999px; padding: 3px 8px; font-size: 11px; font-weight: 750; background: #e7f1fb; color: #16324f; }
+    .badge.invoice { background: #e5f6ec; color: #1f7a4d; }
+    .total { font-size: 18px; font-weight: 750; }
+    .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .actions button { border: 1px solid #d5dee6; background: #fff; border-radius: 6px; padding: 6px 8px; font-size: 12px; }
+    .actions .open { background: #16324f; color: #fff; border-color: #16324f; }
+    .actions .danger { color: #b42318; border-color: #e7b4ae; background: #fff5f4; }
+    .empty-lib { grid-column: 1 / -1; background: #fff; border: 1px dashed #c5d0da; border-radius: 12px; padding: 36px 20px; text-align: center; color: #5d6b78; }
+    .modal { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(13, 39, 68, .35); padding: 16px; }
+    .modal-card { width: min(420px, 100%); background: #fff; border-radius: 12px; padding: 16px 18px 18px; box-shadow: 0 16px 40px rgba(0, 0, 0, .22); }
+    .modal-card h2 { margin: 0; font-size: 18px; }
+    .modal-card p { color: #526170; font-size: 14px; }
+    .modal-card label { display: grid; gap: 6px; margin-top: 12px; font-size: 12px; color: #526170; }
+    .modal-card input, .modal-card select { border: 1px solid #c5d0da; border-radius: 6px; padding: 8px 10px; font-size: 14px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+    .modal-actions button { border: 1px solid #d5dee6; background: #fff; border-radius: 6px; padding: 8px 12px; }
+    #modal-ok { background: #16324f; color: #fff; border-color: #16324f; }
+    #modal-ok.danger { background: #b42318; border-color: #b42318; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <p class="brand">QuantixBuilds</p>
+      <h1>Mis Proyectos</h1>
+      <a href="/">Panel principal</a>
+    </div>
+    <button type="button" id="nuevo">+ Nuevo Proyecto</button>
+  </header>
+  <div class="toolbar">
+    <input id="q" type="search" placeholder="Buscar por nombre, dirección o folio" autocomplete="off">
+    <div class="filters">
+      <button type="button" data-filter="todos" class="on">Todos</button>
+      <button type="button" data-filter="estimate">Estimados</button>
+      <button type="button" data-filter="invoice">Facturas Directas</button>
+    </div>
+    <span id="count"></span>
+  </div>
+  <p id="status" hidden></p>
+  <div id="grid"></div>
+  <div class="modal" id="modal" hidden>
+    <div class="modal-card" role="dialog" aria-labelledby="modal-title">
+      <h2 id="modal-title"></h2>
+      <p id="modal-copy"></p>
+      <label id="modal-name-label">Nombre del proyecto
+        <input id="modal-name" type="text" maxlength="180" autocomplete="off">
+      </label>
+      <label id="modal-type-label">Tipo
+        <select id="modal-type">
+          <option value="estimate">Estimado</option>
+          <option value="invoice">Factura Directa</option>
+        </select>
+      </label>
+      <div class="modal-actions">
+        <button type="button" id="modal-cancel">Cancelar</button>
+        <button type="button" id="modal-ok">Guardar</button>
+      </div>
+    </div>
+  </div>
+  <script type="module">
+    import { renderFullPlanSVG } from "/floorplan-engine/index.js";
+
+    let items = [];
+    let filtro = "todos";
+    let modal = null;
+
+    function money(valor) {
+      const n = Number(valor || 0);
+      return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    function fecha(iso) {
+      if (!iso) return "Sin fecha";
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return "Sin fecha";
+      return d.toLocaleString("es", { dateStyle: "medium", timeStyle: "short" });
+    }
+    function aviso(texto, mal) {
+      const el = document.getElementById("status");
+      el.hidden = !texto;
+      el.textContent = texto || "";
+      el.classList.toggle("bad", !!mal);
+    }
+    function miniatura(plan) {
+      const rooms = (plan && plan.rooms) || [];
+      const walls = (plan && plan.walls) || [];
+      const fixtures = (plan && plan.fixtures) || [];
+      if (!rooms.length && !walls.length && !fixtures.length) return "";
+      try { return renderFullPlanSVG(plan || {}); }
+      catch (err) { return ""; }
+    }
+    function visibles() {
+      const q = document.getElementById("q").value.trim().toLowerCase();
+      return items.filter((item) => {
+        if (filtro !== "todos" && item.tipo !== filtro) return false;
+        if (!q) return true;
+        return [item.titulo, item.direccion, item.folio].join(" ").toLowerCase().includes(q);
+      });
+    }
+    function pintar() {
+      const grid = document.getElementById("grid");
+      const lista = visibles();
+      grid.replaceChildren();
+      document.getElementById("count").textContent = lista.length + (lista.length === 1 ? " proyecto" : " proyectos");
+      if (!lista.length) {
+        const vacio = document.createElement("div");
+        vacio.className = "empty-lib";
+        vacio.textContent = items.length ? "Ningún proyecto coincide con la búsqueda." : "Todavía no hay proyectos. Crea el primero con + Nuevo Proyecto.";
+        grid.appendChild(vacio);
+        return;
+      }
+      lista.forEach((item) => {
+        const card = document.createElement("article");
+        card.className = "card";
+        const thumb = document.createElement("div");
+        thumb.className = "thumb";
+        const svg = miniatura(item.sketch);
+        if (svg) thumb.innerHTML = svg;
+        else {
+          const vacio = document.createElement("span");
+          vacio.className = "empty";
+          vacio.textContent = "Sin plano";
+          thumb.appendChild(vacio);
+        }
+        const body = document.createElement("div");
+        body.className = "body";
+        const titulo = document.createElement("h2");
+        titulo.className = "title";
+        titulo.textContent = item.titulo || "Sin nombre";
+        const direccion = document.createElement("p");
+        direccion.className = "address";
+        direccion.textContent = item.direccion || "Sin dirección";
+        const fila = document.createElement("div");
+        fila.className = "row";
+        const folio = document.createElement("span");
+        folio.className = "folio";
+        folio.textContent = item.folio || "Sin folio";
+        const badge = document.createElement("span");
+        badge.className = "badge" + (item.tipo === "invoice" ? " invoice" : "");
+        badge.textContent = item.tipo_label || "Estimado";
+        fila.append(folio, badge);
+        const total = document.createElement("div");
+        total.className = "total";
+        total.textContent = item.total_txt || money(item.total);
+        const meta = document.createElement("p");
+        meta.className = "meta";
+        const cuartos = Number(item.rooms || 0);
+        const fotos = Number(item.photos || 0);
+        meta.textContent = fecha(item.updated_at) + " · " + cuartos + (cuartos === 1 ? " cuarto" : " cuartos") + " · " + fotos + (fotos === 1 ? " foto" : " fotos");
+        const actions = document.createElement("div");
+        actions.className = "actions";
+        const abrir = document.createElement("button");
+        abrir.type = "button";
+        abrir.className = "open";
+        abrir.dataset.act = "abrir";
+        abrir.dataset.id = item.id;
+        abrir.textContent = "Abrir / Continuar";
+        const duplicar = document.createElement("button");
+        duplicar.type = "button";
+        duplicar.dataset.act = "duplicar";
+        duplicar.dataset.id = item.id;
+        duplicar.textContent = "Duplicar";
+        const tipo = document.createElement("button");
+        tipo.type = "button";
+        tipo.dataset.act = "tipo";
+        tipo.dataset.id = item.id;
+        tipo.textContent = "Cambiar Tipo";
+        tipo.disabled = !!item.locked;
+        const nombre = document.createElement("button");
+        nombre.type = "button";
+        nombre.dataset.act = "renombrar";
+        nombre.dataset.id = item.id;
+        nombre.textContent = "Renombrar";
+        nombre.disabled = !!item.locked;
+        const borrar = document.createElement("button");
+        borrar.type = "button";
+        borrar.className = "danger";
+        borrar.dataset.act = "eliminar";
+        borrar.dataset.id = item.id;
+        borrar.textContent = "Eliminar";
+        borrar.disabled = !!item.locked;
+        actions.append(abrir, duplicar, tipo, nombre, borrar);
+        body.append(titulo, direccion, fila, total, meta, actions);
+        card.append(thumb, body);
+        grid.appendChild(card);
+      });
+    }
+    async function cargar() {
+      aviso("Cargando proyectos…", false);
+      const res = await fetch("/api/proyectos", { credentials: "same-origin" });
+      if (res.status === 401) { location.href = "/login"; return; }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { aviso(data.error || "No se pudieron cargar los proyectos.", true); return; }
+      items = Array.isArray(data.items) ? data.items : [];
+      aviso("", false);
+      pintar();
+    }
+    function cerrarModal() {
+      modal = null;
+      document.getElementById("modal").hidden = true;
+    }
+    function abrirModal(modo, item) {
+      modal = { modo, id: item.id };
+      const ok = document.getElementById("modal-ok");
+      document.getElementById("modal-name-label").hidden = modo !== "renombrar";
+      document.getElementById("modal-type-label").hidden = modo !== "tipo";
+      document.getElementById("modal-copy").hidden = modo !== "eliminar";
+      ok.classList.toggle("danger", modo === "eliminar");
+      if (modo === "renombrar") {
+        document.getElementById("modal-title").textContent = "Renombrar";
+        document.getElementById("modal-name").value = item.titulo || "";
+        ok.textContent = "Guardar nombre";
+      } else if (modo === "tipo") {
+        document.getElementById("modal-title").textContent = "Cambiar Tipo";
+        document.getElementById("modal-type").value = item.tipo === "invoice" ? "invoice" : "estimate";
+        ok.textContent = "Guardar tipo";
+      } else {
+        document.getElementById("modal-title").textContent = "Eliminar proyecto";
+        document.getElementById("modal-copy").textContent = "Se borrará «" + (item.titulo || item.folio || "este proyecto") + "» y su plano. Esta acción no se puede deshacer.";
+        ok.textContent = "Eliminar";
+      }
+      document.getElementById("modal").hidden = false;
+      if (modo === "renombrar") {
+        const input = document.getElementById("modal-name");
+        input.focus();
+        input.select();
+      }
+    }
+    async function confirmarModal() {
+      if (!modal) return;
+      const actual = modal;
+      const ok = document.getElementById("modal-ok");
+      ok.disabled = true;
+      let res;
+      if (actual.modo === "eliminar") {
+        res = await fetch("/api/proyectos/" + encodeURIComponent(actual.id), { method: "DELETE", credentials: "same-origin" });
+      } else if (actual.modo === "renombrar") {
+        res = await fetch("/api/proyectos/" + encodeURIComponent(actual.id), {
+          method: "PATCH", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ titulo: document.getElementById("modal-name").value.trim() })
+        });
+      } else {
+        res = await fetch("/api/proyectos/" + encodeURIComponent(actual.id), {
+          method: "PATCH", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tipo: document.getElementById("modal-type").value })
+        });
+      }
+      const data = await res.json().catch(() => ({}));
+      ok.disabled = false;
+      if (!res.ok) { aviso(data.error || "No se pudo actualizar el proyecto.", true); return; }
+      cerrarModal();
+      await cargar();
+    }
+    document.getElementById("nuevo").addEventListener("click", async () => {
+      const boton = document.getElementById("nuevo");
+      boton.disabled = true;
+      const res = await fetch("/api/proyectos", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: "{}"
+      });
+      const data = await res.json().catch(() => ({}));
+      boton.disabled = false;
+      if (!res.ok || !data.id) { aviso(data.error || "No se pudo crear el proyecto.", true); return; }
+      location.href = "/proyecto/" + encodeURIComponent(data.id) + "/sketch";
+    });
+    document.getElementById("q").addEventListener("input", pintar);
+    document.querySelectorAll(".filters button").forEach((boton) => {
+      boton.addEventListener("click", () => {
+        filtro = boton.dataset.filter;
+        document.querySelectorAll(".filters button").forEach((otro) => otro.classList.toggle("on", otro === boton));
+        pintar();
+      });
+    });
+    document.getElementById("grid").addEventListener("click", async (ev) => {
+      const boton = ev.target.closest("button[data-act]");
+      if (!boton) return;
+      const item = items.find((row) => row.id === boton.dataset.id);
+      if (!item) return;
+      if (boton.dataset.act === "abrir") {
+        location.href = "/proyecto/" + encodeURIComponent(item.id) + "/sketch";
+        return;
+      }
+      if (boton.dataset.act === "duplicar") {
+        boton.disabled = true;
+        const res = await fetch("/api/proyectos/" + encodeURIComponent(item.id) + "/duplicar", { method: "POST", credentials: "same-origin" });
+        const data = await res.json().catch(() => ({}));
+        boton.disabled = false;
+        if (!res.ok) { aviso(data.error || "No se pudo duplicar el proyecto.", true); return; }
+        await cargar();
+        return;
+      }
+      abrirModal(boton.dataset.act === "renombrar" ? "renombrar" : boton.dataset.act === "tipo" ? "tipo" : "eliminar", item);
+    });
+    document.getElementById("modal-cancel").addEventListener("click", cerrarModal);
+    document.getElementById("modal-ok").addEventListener("click", confirmarModal);
+    document.getElementById("modal").addEventListener("pointerdown", (ev) => {
+      if (ev.target.id === "modal") cerrarModal();
+    });
+    document.getElementById("modal-name").addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); confirmarModal(); }
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && !document.getElementById("modal").hidden) cerrarModal();
+    });
+    cargar();
+  </script>
+</body>
+</html>

@@ -70,8 +70,8 @@
     .rail-total span { display: block; font-size: 11px; color: #9fb4c9; }
     .rail-total strong { font-size: 20px; }
     .rail-tabs { display: flex; flex-direction: column; gap: 4px; padding: 0 10px; }
-    .rail-tabs button { text-align: left; color: #d5e2ee; background: transparent; border-radius: 6px; padding: 8px 10px; }
-    .rail-tabs button.on, .rail-tabs button:hover { background: #1c4d7a; color: #fff; }
+    .rail-tabs button, .rail-tabs a { display: block; text-align: left; text-decoration: none; color: #d5e2ee; background: transparent; border-radius: 6px; padding: 8px 10px; }
+    .rail-tabs button.on, .rail-tabs button:hover, .rail-tabs a:hover { background: #1c4d7a; color: #fff; }
     .rail-actions { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
     .rail-actions button { border: 0; border-radius: 6px; padding: 9px 10px; font-weight: 700; }
     #open-preview { background: #16365c; color: #fff; }
@@ -184,6 +184,7 @@
     <div class="rail-doc" id="rail-folio">{{ folio or "Draft" }}</div>
     <div class="rail-total"><span>Grand Total</span><strong id="rail-grand">$0.00</strong></div>
     <nav class="rail-tabs">
+      <a href="/proyectos">Proyectos</a>
       <button type="button" data-panel="client">Client / Claim Info</button>
       <button type="button" data-panel="sketch" class="on">Sketch</button>
       <button type="button" data-panel="items">Estimate Items</button>
@@ -2352,6 +2353,8 @@
     let docClaim = {};
     let docFolio = {{ folio|tojson }};
     let docPdfName = "";
+    let docTitle = "";
+    let docTitleReady = false;
     let lastPanel = "sketch";
     let docTipo = {{ tipo|tojson }} || "estimate";
     let docContractor = "general";
@@ -2666,6 +2669,21 @@
         row.meta.note = row.note;
       }));
       const total = grandTotal();
+      const snapshot = Object.assign({}, docClaim, {
+        docMode: modo,
+        quote: docFolio,
+        client: docClient,
+        areas: docAreas,
+        sketch_data: plan,
+        photos: docPhotos,
+        pdfFilename: docPdfName,
+        contratista: docContractor,
+        claimNumber: docClaim.claimNumber,
+        policyNumber: docClaim.policyNumber,
+        typeOfLoss: docClaim.typeOfLoss,
+        priceList: docClaim.priceList
+      });
+      if (docTitleReady) snapshot.projectTitle = docTitle;
       return {
         id: DOC,
         folio: docFolio,
@@ -2677,20 +2695,7 @@
         areas: docAreas,
         photos: docPhotos,
         sketch_data: plan,
-        snapshot: Object.assign({}, docClaim, {
-          docMode: modo,
-          quote: docFolio,
-          client: docClient,
-          areas: docAreas,
-          sketch_data: plan,
-          photos: docPhotos,
-          pdfFilename: docPdfName,
-          contratista: docContractor,
-          claimNumber: docClaim.claimNumber,
-          policyNumber: docClaim.policyNumber,
-          typeOfLoss: docClaim.typeOfLoss,
-          priceList: docClaim.priceList
-        })
+        snapshot: snapshot
       };
     }
     async function guardarProyecto(modo) {
@@ -3018,6 +3023,8 @@
         docAreas = Array.isArray(data.areas) && data.areas.length ? data.areas : (Array.isArray(snap.areas) ? snap.areas : []);
         docPhotos = Array.isArray(data.photos) ? data.photos : (Array.isArray(snap.photos) ? snap.photos : []);
         docPdfName = String(snap.pdfFilename || snap.pdf_filename || "");
+        docTitle = String(snap.projectTitle || snap.project_title || "");
+        docTitleReady = true;
         document.getElementById("mode-label").textContent = docTipo;
         fillClaim();
         refreshWorkspace();
