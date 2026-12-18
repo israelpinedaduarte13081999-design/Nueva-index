@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { projectWithTakeoff, renderFullPlanSVG, renderRoomCropSVG } from "../index.js";
+import { grandTotalAreas, projectWithTakeoff, renderFullPlanSVG, renderRoomCropSVG } from "../index.js";
 
 const expected = {
   "sitting-room": { sf_floor: 105.91, sy_flooring: 11.77, lf_ceil_perimeter: 42, lf_floor_perimeter: 34.67, sf_walls: 287.11, sf_ceiling: 105.91 },
@@ -56,6 +56,54 @@ const excluded = ready.rooms.filter((room) => !room.included).map((room) => room
 if (excluded.join(",") !== "basement-entry,closet") {
   failed += 1;
   console.error("excluded rooms", excluded);
+}
+
+const areas = grandTotalAreas(project);
+const areaExpect = {
+  sf_floor: 495.5,
+  sf_ceiling: 495.5,
+  sf_walls: 1604.54,
+  sf_walls_and_ceiling: 2100.04,
+  sy_flooring: 55.06,
+  lf_floor_perimeter: 196.12,
+  lf_ceil_perimeter: 229.2,
+  floor_area: 495.5,
+  total_area: 495.5,
+  interior_wall_area: 1604.54,
+  exterior_wall_area: 0,
+  sf_long_wall: 0,
+  sf_short_wall: 0,
+  roof_surface: 0,
+  roof_squares: 0,
+  roof_perimeter: 0,
+  roof_ridge: 0,
+  roof_hip: 0,
+};
+Object.keys(areaExpect).forEach((key) => {
+  if (Math.abs(areas[key] - areaExpect[key]) > 0.001) {
+    failed += 1;
+    console.error(`grand ${key}: got ${areas[key]} expected ${areaExpect[key]}`);
+  }
+});
+if (!(areas.exterior_perimeter > 0)) {
+  failed += 1;
+  console.error("exterior perimeter missing", areas.exterior_perimeter);
+}
+const pair = grandTotalAreas({
+  wall_thickness_ft: 5 / 12,
+  rooms: [
+    { id: "a", included: true, x: 0, y: 0, width_ft: 10, length_ft: 10 },
+    { id: "b", included: true, x: 10 + 5 / 12, y: 0, width_ft: 10, length_ft: 10 },
+    { id: "skip", included: false, x: 100, y: 100, width_ft: 8, length_ft: 8 },
+  ],
+});
+if (Math.abs(pair.sf_floor - 200) > 0.001 || Math.abs(pair.exterior_perimeter - 60) > 0.05) {
+  failed += 1;
+  console.error("paired rooms", pair.sf_floor, pair.exterior_perimeter);
+}
+if (pair.sf_walls_and_ceiling !== Math.round((pair.sf_walls + pair.sf_ceiling) * 100) / 100) {
+  failed += 1;
+  console.error("walls and ceiling", pair);
 }
 
 if (failed) {

@@ -186,8 +186,11 @@
     .room-sheet { break-before: page; page-break-before: always; break-inside: avoid; page-break-inside: avoid; }
     .room-sheet svg, .plan-end svg, .sketch-sheet svg { display: block; max-width: 100%; height: auto; }
     table.room-items th, table.room-items td { width: auto !important; font-size: 8pt; }
-    .plan-end, .recap-sheet, .sketch-sheet { break-inside: avoid; page-break-inside: avoid; }
-    .recap-sheet, .sketch-sheet, .photo-sheet { break-before: page; page-break-before: always; }
+    .plan-end, .recap-sheet, .sketch-sheet, .areas-sheet { break-inside: avoid; page-break-inside: avoid; }
+    .areas-sheet, .recap-sheet, .sketch-sheet, .photo-sheet { break-before: page; page-break-before: always; }
+    table.areas-grid { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    table.areas-grid td { width: 33.33%; padding: 4px 12px 4px 0; vertical-align: top; font-size: 10pt; }
+    table.areas-grid strong { font-weight: 700; }
     .photo-sheet { page: photo; }
     table.photo-layout { width: 100%; border-collapse: collapse; }
     table.photo-layout td.photo-cell { height: 8.15in; text-align: center; vertical-align: middle; padding: 0; }
@@ -443,6 +446,21 @@
     {% endif %}
   </section>
   {% endfor %}
+  {% if d.habitaciones_plano %}
+  <section class="areas-sheet">
+    <h2>Grand Total Areas</h2>
+    <table class="areas-grid">
+      {% for fila in d.grand_areas or [] %}
+      <tr>
+        {% for celda in fila %}
+        <td>{% if celda.valor %}<strong>{{ celda.valor }}</strong> {{ celda.etiqueta }}{% endif %}</td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </table>
+    {% if d.grand_areas_nota %}<p class="muted">{{ d.grand_areas_nota }}</p>{% endif %}
+  </section>
+  {% endif %}
   <section class="recap-sheet">
     <h2>Recap by Category</h2>
     <div class="totales" style="width:280px;margin-left:auto;">

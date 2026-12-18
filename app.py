@@ -7671,7 +7671,8 @@ def _svgs_plano(sketch):
     except Exception:
         return {"rooms": [], "full": ""}
     rooms = data.get("rooms") if isinstance(data.get("rooms"), list) else []
-    return {"rooms": rooms, "full": str(data.get("full") or "")}
+    areas = data.get("areas") if isinstance(data.get("areas"), dict) else {}
+    return {"rooms": rooms, "areas": areas, "full": str(data.get("full") or "")}
 
 
 def _filas_area_para_cuarto(datos, room_id, room_name):
@@ -7695,6 +7696,31 @@ def _filas_area_para_cuarto(datos, room_id, room_name):
                     filas.append(_linea_contrato_publico(raw))
             return [fila for fila in filas if fila]
     return []
+
+
+def _txt_medida(valor):
+    try:
+        return f"{float(valor or 0):,.2f}"
+    except (TypeError, ValueError):
+        return "0.00"
+
+
+def _filas_grand_areas(areas):
+    datos = areas if isinstance(areas, dict) else {}
+
+    def celda(clave, etiqueta):
+        return {"valor": _txt_medida(datos.get(clave)), "etiqueta": etiqueta}
+
+    vacia = {"valor": "", "etiqueta": ""}
+    return [
+        [celda("sf_walls", "SF Walls"), celda("sf_ceiling", "SF Ceiling"), celda("sf_walls_and_ceiling", "SF Walls and Ceiling")],
+        [celda("sf_floor", "SF Floor"), celda("sy_flooring", "SY Flooring"), celda("lf_floor_perimeter", "LF Floor Perimeter")],
+        [celda("sf_long_wall", "SF Long Wall"), celda("sf_short_wall", "SF Short Wall"), celda("lf_ceil_perimeter", "LF Ceil. Perimeter")],
+        [celda("floor_area", "Floor Area"), celda("total_area", "Total Area"), celda("interior_wall_area", "Interior Wall Area")],
+        [celda("exterior_wall_area", "Exterior Wall Area"), celda("exterior_perimeter", "Exterior Perimeter of Walls"), vacia],
+        [celda("roof_surface", "Surface Area"), celda("roof_squares", "Number of Squares"), celda("roof_perimeter", "Total Perimeter Length")],
+        [celda("roof_ridge", "Total Ridge Length"), celda("roof_hip", "Total Hip Length"), vacia],
+    ]
 
 
 def _vista_contrato_publico(datos):
@@ -7882,6 +7908,8 @@ def _vista_contrato_publico(datos):
         "firma_contratista_fecha": firmas.get("contratistaFecha") or "",
         "plano_imagen": plano_imagen,
         "habitaciones_plano": habitaciones,
+        "grand_areas": _filas_grand_areas(svgs.get("areas")),
+        "grand_areas_nota": "Exterior Wall Area is 0.00. This plan measures interior faces, so that area is not calculated. Exterior Perimeter of Walls is the outline of the included rooms.",
         "plano_completo_svg": svgs.get("full") or "",
         "fotos": _fotos_para_pdf(datos, snapshot),
         "claim_number": str(snapshot.get("claimNumber") or snapshot.get("claim_number") or "").strip(),
@@ -10020,7 +10048,7 @@ def api_vista_previa_proyecto(doc_id):
         return jsonify({"error": "Could not build the preview."}), 500
     pantalla = (
         "<style>@media screen{body{background:#f4f7fa;margin:0;padding:18px;}"
-        ".room-sheet,.recap-sheet,.photo-sheet,.sketch-sheet{break-before:auto;page-break-before:auto;"
+        ".room-sheet,.areas-sheet,.recap-sheet,.photo-sheet,.sketch-sheet{break-before:auto;page-break-before:auto;"
         "margin:18px auto 0;max-width:8.5in;background:#fff;padding:16px 18px 22px;"
         "border:1px solid #d5dee6;}}</style>"
     )
