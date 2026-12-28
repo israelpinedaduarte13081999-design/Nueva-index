@@ -310,7 +310,7 @@ def _exigir_login_panel():
         if not _token_contratista_solicitud():
             return redirect("/login")
         return None
-    protegidas = _RUTAS_PLANES | _RUTAS_PAGO | _RUTAS_PAYWALL | _RUTAS_PANEL
+    protegidas = _RUTAS_PLANES | _RUTAS_PAGO | _RUTAS_PAYWALL | _RUTAS_PANEL | {"/proyectos"}
     if path not in protegidas and not path.startswith("/proyecto/"):
         return None
     if not _token_contratista_solicitud():
@@ -4681,26 +4681,57 @@ def _plan_valido(plan):
     return clave if clave in _PLANES_VALIDOS else ""
 
 
-_CORREOS_ADMIN = {
+_ADMIN_EMAIL_FALLBACK = "israelpinedaduarte13081999@gmail.com"
+_CORREOS_ADMIN_FIJOS = {
     "israelpinedaurte13081999@gmail.com",
-    "israelpinedaduarte13081999@gmail.com",
+    _ADMIN_EMAIL_FALLBACK,
 }
 
 
-def _es_admin(email):
-    correo = str(email or "").strip().lower()
-    extra = str(os.getenv("ADMIN_EMAIL") or "").strip().lower()
-    if extra:
-        _CORREOS_ADMIN.add(extra)
-    return bool(correo) and correo in _CORREOS_ADMIN
+def _correo_norm(valor):
+    return str(valor or "").strip().lower()
 
 
-def _es_bypass_facturacion(email):
-    return _es_admin(email)
+def _flag_admin(valor):
+    if valor is True:
+        return True
+    return _correo_norm(valor) in ("1", "true", "yes", "on")
+
+
+def _correos_admin():
+    correos = set(_CORREOS_ADMIN_FIJOS)
+    bruto = " ".join([
+        str(os.getenv("ADMIN_EMAILS") or ""),
+        str(os.getenv("ADMIN_EMAIL") or ""),
+    ])
+    for parte in re.split(r"[,;\s]+", bruto):
+        correo = _correo_norm(parte)
+        if correo:
+            correos.add(correo)
+    return correos
+
+
+def _es_admin(sujeto=None):
+    if isinstance(sujeto, dict):
+        if _flag_admin(sujeto.get("is_admin")):
+            return True
+        plan = _correo_norm(sujeto.get("plan") or "")
+        plan_sel = _correo_norm(sujeto.get("plan_seleccionado") or "")
+        if plan == "owner" or plan_sel == "owner":
+            return True
+        email = sujeto.get("email")
+    else:
+        email = sujeto
+    correo = _correo_norm(email)
+    return bool(correo) and correo in _correos_admin()
+
+
+def _es_bypass_facturacion(sujeto=None):
+    return _es_admin(sujeto)
 
 
 def _activar_plan_bypass_admin(contratista, plan=""):
-    if not _es_bypass_facturacion((contratista or {}).get("email")):
+    if not _es_bypass_facturacion(contratista):
         return False
     plan = _plan_valido(plan or (contratista or {}).get("plan_seleccionado")) or "premium"
     email = str((contratista or {}).get("email") or "").strip().lower()
@@ -4769,7 +4800,7 @@ def _trial_valido(contratista=None):
     requiere_pago / Square must NEVER override a live trial window.
     """
     ahora = datetime.now(timezone.utc)
-    if contratista and _es_admin(contratista.get("email")):
+    if contratista and _es_admin(contratista):
         return True
     candidatos = []
     if contratista is not None:
@@ -4804,7 +4835,7 @@ def _acceso_permitido(contratista):
     """
     if not contratista:
         return bool(_trial_valido(None))
-    if _es_admin(contratista.get("email")):
+    if _es_admin(contratista):
         return True
     if _trial_valido(contratista):
         return True
@@ -4931,13 +4962,21 @@ def _refrescar_suscripcion_supabase(contratista):
     }
     if not contratista:
         return datos
-    email = str(contratista.get("email") or "").strip().lower()
-    if _es_admin(email):
+    email = _correo_norm(contratista.get("email"))
+    sb = _supabase_client()
+
+    def _datos_admin():
         datos["plan_seleccionado"] = _plan_valido(contratista.get("plan_seleccionado")) or "premium"
         datos["pago_cliente_id"] = "admin_bypass"
         datos["trial_vigente"] = True
+        datos["trial_expirada"] = False
+        datos["requiere_pago"] = False
+        datos["is_admin"] = True
+        datos["plan"] = "owner"
         return datos
-    sb = _supabase_client()
+
+    if _es_admin(contratista) or _es_admin(email):
+        return _datos_admin()
     if sb is None:
         # Without billing DB, do not invent access — but also do not invent expiry for brand-new sessions.
         datos["trial_expirada"] = False
@@ -4952,7 +4991,7 @@ def _refrescar_suscripcion_supabase(contratista):
         except Exception as err:
             print(f"--> suscripcion user_id: {err}")
     fila = None
-    columnas = "id,email,fecha_fin_prueba,trial_inicio,plan_seleccionado,pago_cliente_id,requiere_pago,created_at"
+    columnas = "id,email,fecha_fin_prueba,trial_inicio,plan_seleccionado,pago_cliente_id,requiere_pago,created_at,is_admin,plan"
     try:
         if uid:
             res = sb.table("perfiles").select(columnas).eq("id", uid).limit(1).execute()
@@ -4962,16 +5001,33 @@ def _refrescar_suscripcion_supabase(contratista):
             fila = (list(res.data or []) or [None])[0]
     except Exception:
         try:
-            cols2 = "fecha_fin_prueba,trial_inicio,plan_seleccionado,pago_cliente_id,requiere_pago"
+            cols2 = "id,email,fecha_fin_prueba,trial_inicio,plan_seleccionado,pago_cliente_id,requiere_pago,created_at"
             if uid:
                 res = sb.table("perfiles").select(cols2).eq("id", uid).limit(1).execute()
                 fila = (list(res.data or []) or [None])[0]
             if not fila and email:
                 res = sb.table("perfiles").select(cols2).eq("email", email).limit(1).execute()
                 fila = (list(res.data or []) or [None])[0]
-        except Exception as err:
-            print(f"--> suscripcion perfil: {err}")
-            fila = None
+        except Exception:
+            try:
+                cols3 = "fecha_fin_prueba,trial_inicio,plan_seleccionado,pago_cliente_id,requiere_pago"
+                if uid:
+                    res = sb.table("perfiles").select(cols3).eq("id", uid).limit(1).execute()
+                    fila = (list(res.data or []) or [None])[0]
+                if not fila and email:
+                    res = sb.table("perfiles").select(cols3).eq("email", email).limit(1).execute()
+                    fila = (list(res.data or []) or [None])[0]
+            except Exception as err:
+                print(f"--> suscripcion perfil: {err}")
+                fila = None
+    if fila:
+        contratista["is_admin"] = fila.get("is_admin")
+        if fila.get("plan"):
+            contratista["plan"] = fila.get("plan")
+        if fila.get("plan_seleccionado") and not contratista.get("plan_seleccionado"):
+            contratista["plan_seleccionado"] = fila.get("plan_seleccionado")
+        if _es_admin(contratista) or _es_admin(fila):
+            return _datos_admin()
     created_contratista = None
     try:
         q = sb.table(TABLA_CONTRATISTAS).select("created_at,email,id")
@@ -5082,7 +5138,7 @@ def _refrescar_suscripcion_supabase(contratista):
 
 def _prueba_expirada(contratista):
     """Expired only when fecha_fin_prueba is in the past and there is no Square payment."""
-    if not contratista or _es_admin(contratista.get("email")):
+    if not contratista or _es_admin(contratista):
         return False
     # Absolute: a live trial (BD or Flask session) is never expired.
     if _trial_valido(contratista):
@@ -5103,7 +5159,7 @@ def _suscripcion_activa(contratista):
 
 def _debe_forzar_planes(contratista):
     """Force /planes paywall only when the 14-day window has ended and Square is unpaid."""
-    if not contratista or _es_admin(contratista.get("email")):
+    if not contratista or _es_admin(contratista):
         return False
     return _prueba_expirada(contratista)
 
@@ -5111,7 +5167,7 @@ def _debe_forzar_planes(contratista):
 def _adjuntar_destino_sesion(payload):
     """Set siguiente/activo from live billing flags. Never send expired users to /estimado."""
     payload = payload or {}
-    if _es_admin(payload.get("email")):
+    if _es_admin(payload):
         payload["siguiente"] = "estimado"
         payload["activo"] = True
         payload["trial_vigente"] = True
@@ -5228,7 +5284,7 @@ _sin_columna_ai_pdf = False
 def _nivel_plan(contratista):
     if not contratista:
         return 0
-    if _es_admin(contratista.get("email")):
+    if _es_admin(contratista):
         return 99
     return _NIVEL_PLAN.get(_plan_valido(contratista.get("plan_seleccionado")), 0)
 
@@ -5247,7 +5303,7 @@ def _puede_feature(contratista, feature):
 def _es_premium_ia(contratista):
     if not contratista:
         return False
-    if _es_admin(contratista.get("email")):
+    if _es_admin(contratista):
         return True
     return _plan_valido(contratista.get("plan_seleccionado")) == "premium"
 
@@ -5551,7 +5607,9 @@ def _sesion_desde_fila(row):
     except Exception:
         count = 0
     # Absolute: Flask session + row fecha_fin both count as a live trial.
-    trial_ok = True if _es_admin(row.get("email")) else _trial_valido({
+    sujeto = {**row, **prueba, "email": row.get("email") or prueba.get("email")}
+    admin = _es_admin(sujeto) or _es_admin(row)
+    trial_ok = True if admin else _trial_valido({
         **row,
         "fecha_fin_prueba": prueba.get("fecha_fin_prueba") or row.get("fecha_fin_prueba"),
     })
@@ -5565,15 +5623,17 @@ def _sesion_desde_fila(row):
         "nombre_empresa": row.get("nombre_empresa") or "",
         "token": row.get("token"),
         "user_id": row.get("user_id") or "",
-        "fecha_fin_prueba": "" if _es_admin(row.get("email")) else (prueba.get("fecha_fin_prueba") or ""),
-        "trial_inicio": "" if _es_admin(row.get("email")) else (prueba.get("trial_inicio") or ""),
-        "trial_vigente": True if _es_admin(row.get("email")) else trial_ok,
-        "trial_expirada": False if _es_admin(row.get("email")) else (False if trial_ok else bool(prueba.get("trial_expirada"))),
+        "fecha_fin_prueba": "" if admin else (prueba.get("fecha_fin_prueba") or ""),
+        "trial_inicio": "" if admin else (prueba.get("trial_inicio") or ""),
+        "trial_vigente": True if admin else trial_ok,
+        "trial_expirada": False if admin else (False if trial_ok else bool(prueba.get("trial_expirada"))),
         "plan_seleccionado": prueba.get("plan_seleccionado") or "",
+        "plan": "owner" if admin else (prueba.get("plan") or row.get("plan") or ""),
+        "is_admin": True if admin else bool(prueba.get("is_admin") or row.get("is_admin")),
         "pago_cliente_id": prueba.get("pago_cliente_id") or "",
-        "requiere_pago": False if _es_admin(row.get("email")) else (False if trial_ok else bool(prueba.get("requiere_pago"))),
+        "requiere_pago": False if admin else (False if trial_ok else bool(prueba.get("requiere_pago"))),
         "nombre_plan": _nombre_plan(prueba.get("plan_seleccionado")),
-        "ai_pdf_extractions_count": 0 if _es_admin(row.get("email")) else count,
+        "ai_pdf_extractions_count": 0 if admin else count,
     }
 
 
@@ -6635,18 +6695,25 @@ def _exigir_contratista():
     except Exception as err:
         print(f"--> sesion perfil/contadores: {err}")
         # Do NOT invent expiry on transient DB errors if Flask still has a live trial.
-        if _trial_valido(contratista):
+        if _es_admin(contratista) or _trial_valido(contratista):
             fin = _parse_ts(contratista.get("fecha_fin_prueba")) or _trial_fin_sesion_flask()
             if fin:
                 contratista["fecha_fin_prueba"] = fin.isoformat()
             contratista["trial_vigente"] = True
             contratista["trial_expirada"] = False
             contratista["requiere_pago"] = False
+            if _es_admin(contratista):
+                contratista["is_admin"] = True
         else:
             contratista["trial_expirada"] = True
             contratista["requiere_pago"] = True
+    if _es_admin(contratista):
+        contratista["is_admin"] = True
+        contratista["trial_vigente"] = True
+        contratista["trial_expirada"] = False
+        contratista["requiere_pago"] = False
     # Reconcile Flask session with DB so subsequent API/middleware checks stay green during trial.
-    if _trial_valido(contratista):
+    if _trial_valido(contratista) or _es_admin(contratista):
         fin = _parse_ts(contratista.get("fecha_fin_prueba")) or _trial_fin_sesion_flask()
         if fin:
             _guardar_trial_en_sesion_flask(
@@ -8500,7 +8567,7 @@ def api_pagos_simular():
     contratista, error = _exigir_contratista()
     if error:
         return error
-    if _es_bypass_facturacion(contratista.get("email")):
+    if _es_bypass_facturacion(contratista):
         body = request.get_json(silent=True) or {}
         plan = _plan_valido(
             body.get("plan_seleccionado") or body.get("plan") or contratista.get("plan_seleccionado")
@@ -8560,7 +8627,7 @@ def api_pagos_checkout():
     contratista, error = _exigir_contratista()
     if error:
         return error
-    if _es_bypass_facturacion(contratista.get("email")):
+    if _es_bypass_facturacion(contratista):
         plan = _plan_valido(contratista.get("plan_seleccionado")) or "premium"
         _activar_plan_bypass_admin(contratista, plan)
         return jsonify({
@@ -8648,7 +8715,7 @@ def api_pagos_confirmar():
     contratista, error = _exigir_contratista()
     if error:
         return error
-    if _es_bypass_facturacion(contratista.get("email")):
+    if _es_bypass_facturacion(contratista):
         plan = _plan_valido(contratista.get("plan_seleccionado")) or "premium"
         _activar_plan_bypass_admin(contratista, plan)
         sb = _supabase_client()
@@ -8876,7 +8943,7 @@ def _square_plan_variation_id(plan, centavos):
 
 def _crear_enlace_pago_square(contratista, plan="premium"):
     plan = _plan_valido(plan) or "premium"
-    if _es_bypass_facturacion((contratista or {}).get("email")):
+    if _es_bypass_facturacion(contratista):
         _activar_plan_bypass_admin(contratista, plan)
         return "/estimado"
     info = _PLANES_PRECIOS.get(plan) or _PLANES_PRECIOS["premium"]
@@ -9157,8 +9224,14 @@ def api_login_contratista():
         row.update(_refrescar_suscripcion_supabase(row))
     except Exception as err:
         print(f"--> login refresh suscripcion: {err}")
-        row["trial_expirada"] = True
-        row["requiere_pago"] = True
+        if _es_admin(row):
+            row["trial_expirada"] = False
+            row["requiere_pago"] = False
+            row["trial_vigente"] = True
+            row["is_admin"] = True
+        else:
+            row["trial_expirada"] = True
+            row["requiere_pago"] = True
     try:
         payload = _sesion_desde_fila(row)
     except Exception as err:
@@ -9901,8 +9974,11 @@ def api_contratista_actual():
             "requiere_pago": False if trial_ok else True,
             "plan_seleccionado": contratista.get("plan_seleccionado") or "",
         }
-    # Absolute: live trial never leaves /yo with paywall flags that flash-redirect the SPA.
-    if _trial_valido(contratista) or payload.get("trial_vigente") is True:
+    # Absolute: live trial or Owner/Admin never leaves /yo with paywall flags.
+    if _es_admin(contratista) or _es_admin(payload) or _trial_valido(contratista) or payload.get("trial_vigente") is True:
+        if _es_admin(contratista) or _es_admin(payload):
+            payload["is_admin"] = True
+            payload["plan"] = "owner"
         fin = _parse_ts(payload.get("fecha_fin_prueba") or contratista.get("fecha_fin_prueba")) or _trial_fin_sesion_flask()
         if fin:
             payload["fecha_fin_prueba"] = fin.isoformat()
@@ -10548,6 +10624,8 @@ def vista_proyectos():
     contratista, error = _exigir_contratista()
     if error:
         return redirect("/login")
+    if not _acceso_permitido(contratista):
+        return redirect("/planes")
     return render_template("proyectos/biblioteca.html")
 
 
@@ -10727,6 +10805,8 @@ def vista_sketch_proyecto(doc_id):
     contratista, error = _exigir_contratista()
     if error:
         return redirect("/login")
+    if not _acceso_permitido(contratista):
+        return redirect("/planes")
     try:
         row = obtener_historial_tenant(contratista, ident)
     except Exception as err:

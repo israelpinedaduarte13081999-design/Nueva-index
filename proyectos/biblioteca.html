@@ -99,6 +99,26 @@
     let items = [];
     let filtro = "todos";
     let modal = null;
+    const CORREO_ADMIN = "israelpinedaduarte13081999@gmail.com";
+
+    function esAdmin(sesion) {
+      const actual = sesion || {};
+      if (actual.is_admin === true || actual.is_admin === "true" || actual.is_admin === 1) return true;
+      const plan = String(actual.plan || actual.plan_seleccionado || "").trim().toLowerCase();
+      if (plan === "owner") return true;
+      return String(actual.email || "").trim().toLowerCase() === CORREO_ADMIN;
+    }
+    async function sesionProyecto() {
+      const res = await fetch("/api/contratistas/yo", { credentials: "same-origin" });
+      if (res.status === 401) { location.href = "/login"; return null; }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return data;
+      return data;
+    }
+    function trialBloqueado(sesion) {
+      if (!sesion || esAdmin(sesion) || sesion.trial_vigente === true || sesion.activo === true) return false;
+      return sesion.trial_expirada === true || sesion.requiere_pago === true;
+    }
 
     function money(valor) {
       const n = Number(valor || 0);
@@ -222,9 +242,13 @@
     }
     async function cargar() {
       aviso("Cargando proyectos…", false);
+      const sesion = await sesionProyecto();
+      if (!sesion) return;
+      if (trialBloqueado(sesion)) { location.href = "/planes"; return; }
       const res = await fetch("/api/proyectos", { credentials: "same-origin" });
       if (res.status === 401) { location.href = "/login"; return; }
       const data = await res.json().catch(() => ({}));
+      if (res.status === 402 && !esAdmin(sesion)) { location.href = "/planes"; return; }
       if (!res.ok) { aviso(data.error || "No se pudieron cargar los proyectos.", true); return; }
       items = Array.isArray(data.items) ? data.items : [];
       aviso("", false);
