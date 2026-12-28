@@ -110,6 +110,21 @@
     .claim-grid label, .item-search { display: grid; gap: 3px; font-size: 11px; color: #526170; }
     .claim-grid input, .item-search input { border: 1px solid #c5d0da; border-radius: 4px; padding: 6px 8px; }
     .span-2 { grid-column: 1 / -1; }
+    .claim-block { max-width: 820px; margin: 0 0 22px; padding: 16px 16px 14px; background: #fff; border: 1px solid #d5dee6; border-radius: 10px; }
+    .claim-block h3 { margin: 0 0 12px; font-size: 15px; color: #16324f; }
+    .claim-block .claim-grid { max-width: none; }
+    .claim-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .claim-actions button { width: auto; background: #16324f; color: #fff; border-color: #16324f; }
+    .op-switch { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 13px; font-weight: 650; color: #16324f; }
+    .items-totals { margin-top: 12px; padding: 10px 12px; background: #fff; border: 1px solid #d5dee6; border-radius: 8px; font-size: 12px; }
+    .items-totals div { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+    .items-totals .grand { margin-top: 4px; padding-top: 6px; border-top: 1px solid #d5dee6; font-weight: 750; color: #16324f; }
+    @media (max-width: 720px) {
+      body.mode-client #panel-client { padding: 16px; }
+      .claim-grid { grid-template-columns: 1fr; }
+      .claim-grid .span-2 { grid-column: auto; }
+      .claim-block { padding: 14px 12px; }
+    }
     .cat-results, .item-lines { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
     .cat-hit, .item-line { display: flex; justify-content: space-between; gap: 8px; align-items: center; background: #fff; border: 1px solid #e1e8ef; border-radius: 6px; padding: 6px 8px; }
     .line-del { width: auto; color: #b42318; }
@@ -351,18 +366,43 @@
   <div class="work-split">
     <section id="panel-client" class="side-panel" hidden>
       <h2>Client / Claim Info</h2>
-      <div class="claim-grid">
-        <label class="span-2">Client<input id="client-name" type="text" autocomplete="name"></label>
-        <label>Email<input id="client-email" type="email" autocomplete="email"></label>
-        <label>Phone<input id="client-phone" type="tel" autocomplete="tel"></label>
-        <label class="span-2">Property<input id="client-street" type="text" autocomplete="street-address"></label>
-        <label>City<input id="client-city" type="text"></label>
-        <label>State<input id="client-state" type="text"></label>
-        <label>ZIP<input id="client-zip" type="text" inputmode="numeric"></label>
-        <label>Claim<input id="claim-number" type="text"></label>
-        <label>Policy<input id="policy-number" type="text"></label>
-        <label>Type of loss<input id="type-of-loss" type="text"></label>
-        <label class="span-2">Price list<input id="price-list" type="text"></label>
+      <div class="claim-block">
+        <h3>Client / Claim Info</h3>
+        <div class="claim-grid">
+          <label class="span-2">Client<input id="client-name" type="text" autocomplete="name"></label>
+          <label>Email<input id="client-email" type="email" autocomplete="email"></label>
+          <label>Phone<input id="client-phone" type="tel" autocomplete="tel"></label>
+          <label class="span-2">Property<input id="client-street" type="text" autocomplete="street-address"></label>
+          <label>City<input id="client-city" type="text"></label>
+          <label>State<input id="client-state" type="text"></label>
+          <label>ZIP<input id="client-zip" type="text" inputmode="numeric"></label>
+          <label>Claim<input id="claim-number" type="text"></label>
+          <label>Policy<input id="policy-number" type="text"></label>
+          <label>Type of loss<input id="type-of-loss" type="text"></label>
+          <label class="span-2">Price list<input id="price-list" type="text"></label>
+        </div>
+      </div>
+      <div class="claim-block">
+        <h3>Contractor Info</h3>
+        <div class="claim-grid">
+          <label class="span-2">Company Name<input id="co-name" type="text" autocomplete="organization"></label>
+          <label class="span-2">Estimator / Contact<input id="co-contact" type="text" autocomplete="name"></label>
+          <label>Contractor Phone<input id="co-phone" type="tel"></label>
+          <label>Contractor Email<input id="co-email" type="email"></label>
+          <label class="span-2">Contractor Address<input id="co-address" type="text"></label>
+        </div>
+        <div class="claim-actions">
+          <button type="button" id="save-company-default">Guardar como datos de la empresa</button>
+        </div>
+      </div>
+      <div class="claim-block">
+        <h3>Overhead &amp; Profit and Tax</h3>
+        <label class="op-switch"><input id="op-enabled" type="checkbox" checked> Apply O&amp;P (Overhead &amp; Profit)</label>
+        <div class="claim-grid">
+          <label>Overhead (%)<input id="overhead-pct" type="number" min="0" max="100" step="0.1" value="10"></label>
+          <label>Profit (%)<input id="profit-pct" type="number" min="0" max="100" step="0.1" value="10"></label>
+          <label>Tax (%)<input id="tax-pct" type="number" min="0" max="100" step="0.1" value="0"></label>
+        </div>
       </div>
     </section>
     <aside id="room-tree" class="room-tree"></aside>
@@ -391,6 +431,7 @@
       </div>
       <div class="cat-results" id="cat-results"></div>
       <div class="item-lines" id="item-lines"></div>
+      <div class="items-totals" id="items-totals"></div>
     </section>
     <section id="panel-preview" hidden>
       <div class="preview-bar">
@@ -2633,6 +2674,8 @@
     let lastPanel = "sketch";
     let docTipo = {{ tipo|tojson }} || "estimate";
     let docContractor = "general";
+    let docCompany = { name: "", contact: "", phone: "", email: "", address: "" };
+    let docRates = { op_enabled: true, overhead_pct: 10, profit_pct: 10, tax_pct: 0 };
     function money(n) { return Number(n || 0).toLocaleString("en-US", { style: "currency", currency: "USD" }); }
     function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
     function areaFor(roomId, roomName) {
@@ -2683,14 +2726,32 @@
         });
       });
     }
+    function pctValue(id, fallback) {
+      const raw = Number(document.getElementById(id).value);
+      if (!Number.isFinite(raw)) return fallback;
+      return Math.max(0, Math.min(100, raw));
+    }
     function grandTotal() {
       let sub = 0;
       docAreas.forEach((area) => (area.rows || []).forEach((row) => { sub += (Number(row.qty) || 0) * (Number(row.price) || 0); }));
       sub = round2(sub);
-      const withOp = String(docContractor || "general").toLowerCase() !== "sub";
-      const overhead = withOp ? round2(sub * 0.1) : 0;
-      const profit = withOp ? round2(sub * 0.1) : 0;
-      return { sub, overhead, profit, grand: round2(sub + overhead + profit) };
+      const tax = round2(sub * (Number(docRates.tax_pct) || 0) / 100);
+      const overhead = docRates.op_enabled ? round2(sub * (Number(docRates.overhead_pct) || 0) / 100) : 0;
+      const profit = docRates.op_enabled ? round2(sub * (Number(docRates.profit_pct) || 0) / 100) : 0;
+      return { sub, tax, overhead, profit, grand: round2(sub + tax + overhead + profit) };
+    }
+    function paintItemsTotals() {
+      const box = document.getElementById("items-totals");
+      if (!box) return;
+      const total = grandTotal();
+      const oh = Number(docRates.overhead_pct) || 0;
+      const pr = Number(docRates.profit_pct) || 0;
+      const tax = Number(docRates.tax_pct) || 0;
+      box.innerHTML = `<div><span>Line Item Total</span><strong>${money(total.sub)}</strong></div>`
+        + `<div><span>Material Sales Tax (${tax}%)</span><strong>${money(total.tax)}</strong></div>`
+        + `<div><span>Overhead (${docRates.op_enabled ? oh : 0}%)</span><strong>${money(total.overhead)}</strong></div>`
+        + `<div><span>Profit (${docRates.op_enabled ? pr : 0}%)</span><strong>${money(total.profit)}</strong></div>`
+        + `<div class="grand"><span>Grand Total</span><strong>${money(total.grand)}</strong></div>`;
     }
     function readClaim() {
       docClient = {
@@ -2708,6 +2769,19 @@
         typeOfLoss: document.getElementById("type-of-loss").value.trim(),
         priceList: document.getElementById("price-list").value.trim()
       };
+      docCompany = {
+        name: document.getElementById("co-name").value.trim(),
+        contact: document.getElementById("co-contact").value.trim(),
+        phone: document.getElementById("co-phone").value.trim(),
+        email: document.getElementById("co-email").value.trim(),
+        address: document.getElementById("co-address").value.trim()
+      };
+      docRates = {
+        op_enabled: document.getElementById("op-enabled").checked,
+        overhead_pct: pctValue("overhead-pct", 10),
+        profit_pct: pctValue("profit-pct", 10),
+        tax_pct: pctValue("tax-pct", 0)
+      };
     }
     function fillClaim() {
       const c = docClient || {};
@@ -2722,6 +2796,16 @@
       document.getElementById("policy-number").value = docClaim.policyNumber || "";
       document.getElementById("type-of-loss").value = docClaim.typeOfLoss || "";
       document.getElementById("price-list").value = docClaim.priceList || "";
+      const co = docCompany || {};
+      document.getElementById("co-name").value = co.name || "";
+      document.getElementById("co-contact").value = co.contact || "";
+      document.getElementById("co-phone").value = co.phone || "";
+      document.getElementById("co-email").value = co.email || "";
+      document.getElementById("co-address").value = co.address || "";
+      document.getElementById("op-enabled").checked = docRates.op_enabled !== false;
+      document.getElementById("overhead-pct").value = docRates.overhead_pct;
+      document.getElementById("profit-pct").value = docRates.profit_pct;
+      document.getElementById("tax-pct").value = docRates.tax_pct;
     }
     function toast(text, ok) {
       const el = document.getElementById("rail-toast");
@@ -2757,6 +2841,7 @@
       syncQuantities();
       const total = grandTotal();
       document.getElementById("rail-grand").textContent = money(total.grand);
+      paintItemsTotals();
       document.getElementById("rail-folio").textContent = docFolio || "Draft";
       const ready = projectWithTakeoff(plan);
       const tree = document.getElementById("room-tree");
@@ -2788,6 +2873,7 @@
     }
     function updateLiveTotals() {
       document.getElementById("rail-grand").textContent = money(grandTotal().grand);
+      paintItemsTotals();
       const area = selection && selection.type === "room" ? docAreas.find((item) => String(item.roomId || "") === String(selection.id)) : null;
       document.querySelectorAll("[data-total]").forEach((cell) => {
         const row = area && area.rows ? area.rows[Number(cell.dataset.total)] : null;
@@ -2977,7 +3063,19 @@
         claimNumber: docClaim.claimNumber,
         policyNumber: docClaim.policyNumber,
         typeOfLoss: docClaim.typeOfLoss,
-        priceList: docClaim.priceList
+        priceList: docClaim.priceList,
+        company: {
+          name: docCompany.name,
+          representative: docCompany.contact,
+          contact: docCompany.contact,
+          phone: docCompany.phone,
+          email: docCompany.email,
+          address: docCompany.address
+        },
+        op_enabled: docRates.op_enabled,
+        overhead_pct: docRates.overhead_pct,
+        profit_pct: docRates.profit_pct,
+        tax_pct: docRates.tax_pct
       });
       if (docTitleReady) snapshot.projectTitle = docTitle;
       return {
@@ -3314,7 +3412,7 @@
     fetch("/api/historial/" + encodeURIComponent(DOC), { credentials: "same-origin" })
       .then((res) => res.ok ? res.json() : null)
       .then((data) => {
-        if (!data) return;
+        if (!data) { fillCompanyDefaults(); return; }
         const snap = data.snapshot || {};
         docFolio = data.folio || docFolio;
         docTipo = data.tipo || data.docMode || docTipo;
@@ -3326,6 +3424,21 @@
           typeOfLoss: snap.typeOfLoss || snap.type_of_loss || "",
           priceList: snap.priceList || snap.price_list || ""
         };
+        const savedCompany = snap.company && typeof snap.company === "object" ? snap.company : {};
+        docCompany = {
+          name: savedCompany.name || "",
+          contact: savedCompany.contact || savedCompany.representative || "",
+          phone: savedCompany.phone || "",
+          email: savedCompany.email || "",
+          address: savedCompany.address || savedCompany.street || ""
+        };
+        const sub = String(docContractor || "general").toLowerCase() === "sub";
+        docRates = {
+          op_enabled: snap.op_enabled == null ? !sub : snap.op_enabled === true || snap.op_enabled === "true" || snap.op_enabled === 1,
+          overhead_pct: snap.overhead_pct == null || snap.overhead_pct === "" ? 10 : Number(snap.overhead_pct),
+          profit_pct: snap.profit_pct == null || snap.profit_pct === "" ? 10 : Number(snap.profit_pct),
+          tax_pct: snap.tax_pct == null || snap.tax_pct === "" ? 0 : Number(snap.tax_pct)
+        };
         docAreas = Array.isArray(data.areas) && data.areas.length ? data.areas : (Array.isArray(snap.areas) ? snap.areas : []);
         docPhotos = Array.isArray(data.photos) ? data.photos : (Array.isArray(snap.photos) ? snap.photos : []);
         docPdfName = String(snap.pdfFilename || snap.pdf_filename || "");
@@ -3334,8 +3447,51 @@
         document.getElementById("mode-label").textContent = docTipo;
         fillClaim();
         refreshWorkspace();
+        if (!docCompany.name && !docCompany.email) fillCompanyDefaults();
       })
-      .catch(() => {});
+      .catch(() => { fillCompanyDefaults(); });
+    function fillCompanyDefaults() {
+      let local = {};
+      try { local = JSON.parse(localStorage.getItem("quantix_company_defaults") || "{}") || {}; } catch (err) { local = {}; }
+      fetch("/api/contratistas/yo", { credentials: "same-origin" })
+        .then((res) => res.ok ? res.json() : null)
+        .then((yo) => {
+          if (docCompany.name || docCompany.email) return;
+          docCompany = {
+            name: local.name || (yo && yo.nombre_empresa) || "",
+            contact: local.contact || "",
+            phone: local.phone || "",
+            email: local.email || (yo && yo.email) || "",
+            address: local.address || ""
+          };
+          fillClaim();
+        })
+        .catch(() => {});
+    }
+    document.getElementById("panel-client").addEventListener("input", () => {
+      if (LOCKED) return;
+      readClaim();
+      markDirty();
+      refreshWorkspace();
+    });
+    document.getElementById("panel-client").addEventListener("change", () => {
+      if (LOCKED) return;
+      readClaim();
+      markDirty();
+      refreshWorkspace();
+    });
+    document.getElementById("save-company-default").addEventListener("click", async () => {
+      if (LOCKED) return;
+      readClaim();
+      try { localStorage.setItem("quantix_company_defaults", JSON.stringify(docCompany)); } catch (err) { /* private mode */ }
+      const res = await fetch("/api/contratistas", {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({ nombre_empresa: docCompany.name, email: docCompany.email })
+      });
+      toast(res.ok ? "Datos de la empresa guardados." : "Company defaults saved on this device.", res.ok);
+    });
     plan.rooms.forEach((room) => {
       writePoly(room, polyOf(room));
       if (room.anchored == null && sharesWall(room)) room.anchored = true;
@@ -3345,6 +3501,7 @@
     setTool("select");
     if (plan.rooms[0]) selectRoom(plan.rooms[0].id);
     else paint();
+    fillCompanyDefaults();
   </script>
 </body>
 </html>

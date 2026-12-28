@@ -3950,6 +3950,59 @@ def documento_desde_fila_historial(row):
     }
 
 
+def _tasas_proyecto(snapshot):
+    snap = snapshot if isinstance(snapshot, dict) else {}
+
+    def pct(clave, defecto):
+        try:
+            valor = snap.get(clave)
+            numero = float(defecto if valor in (None, "") else valor)
+        except (TypeError, ValueError):
+            numero = float(defecto)
+        return max(0.0, min(100.0, numero))
+
+    enabled = snap.get("op_enabled")
+    if enabled is None:
+        enabled = str(snap.get("contratista") or "general").strip().lower() != "sub"
+    elif isinstance(enabled, str):
+        enabled = enabled.strip().lower() in ("1", "true", "yes", "on")
+    else:
+        enabled = bool(enabled)
+    return {
+        "op_enabled": enabled,
+        "overhead_pct": pct("overhead_pct", 10),
+        "profit_pct": pct("profit_pct", 10),
+        "tax_pct": pct("tax_pct", 0),
+    }
+
+
+def _pct_etiqueta(valor):
+    try:
+        numero = float(valor or 0)
+    except (TypeError, ValueError):
+        numero = 0.0
+    if numero == int(numero):
+        return int(numero)
+    return round(numero, 2)
+
+
+def _aplicar_tax_filas(filas, tax_pct):
+    if not tax_pct:
+        return filas
+    for fila in filas or []:
+        if not isinstance(fila, dict):
+            continue
+        if _numero_publico(fila.get("tax_amt")):
+            continue
+        base = round(_numero_publico(fila.get("precio_num")) * _numero_publico(fila.get("cantidad")), 2)
+        tax_amt = round(base * float(tax_pct) / 100.0, 2)
+        fila["tax_pct"] = tax_pct
+        fila["tax_txt"] = f"{tax_pct:g}%"
+        fila["tax_amt"] = tax_amt
+        fila["tax_amt_txt"] = _dinero_publico(tax_amt)
+    return filas
+
+
 def _texto_descripcion_partida(item):
     if not isinstance(item, dict):
         return ""
@@ -7417,12 +7470,12 @@ def _publico_desde_historial(doc, contratista=None):
         "cliente_email": cliente.get("email") or snap_client.get("email") or vista.get("cliente_email") or "",
         "cliente_telefono": cliente.get("phone") or cliente.get("telefono") or snap_client.get("phone") or "",
         "contratista_id": doc.get("contratista_id"),
-        "contratista_email": (contratista or {}).get("email") or company.get("email") or "",
+        "contratista_email": company.get("email") or (contratista or {}).get("email") or "",
         "contratista_telefono": company.get("phone") or (contratista or {}).get("telefono") or "",
-        "nombre_empresa": (contratista or {}).get("nombre_empresa") or company.get("name") or vista.get("nombre_empresa") or "",
+        "nombre_empresa": company.get("name") or (contratista or {}).get("nombre_empresa") or vista.get("nombre_empresa") or "",
         "empresa_direccion": company.get("address") or company.get("street") or "",
         "logo": company.get("logo") or (contratista or {}).get("logo") or "",
-        "representante": company.get("representative") or "",
+        "representante": company.get("contact") or company.get("representative") or "",
         "estado": doc.get("estado") or vista.get("status") or vista.get("estado"),
     })
     return vista
@@ -7513,6 +7566,7 @@ def _areas_contrato_publico(datos):
                 if linea and (linea["descripcion"] or linea["codigo"] or linea["subtotal"]):
                     filas.append(linea)
             filas = _numerar_filas_visibles(filas)
+            filas = _aplicar_tax_filas(filas, _tasas_proyecto(snapshot).get("tax_pct"))
             if filas:
                 bloques.append({
                     "titulo": str(area.get("titleEn") or area.get("title") or area.get("nombre") or "Scope of work").strip(),
@@ -7534,7 +7588,7 @@ def _areas_contrato_publico(datos):
                 grupos.append({"titulo": clave, "referencia": "", "filas": []})
             grupos[indice[clave]]["filas"].append(linea)
         for bloque in grupos:
-            bloque["filas"] = _numerar_filas_visibles(bloque["filas"])
+            bloque["filas"] = _aplicar_tax_filas(_numerar_filas_visibles(bloque["filas"]), _tasas_proyecto(snapshot).get("tax_pct"))
             bloque["subtotal"] = sum(f["subtotal"] for f in bloque["filas"])
             bloque["subtotal_txt"] = _dinero_publico(bloque["subtotal"])
         bloques = grupos
@@ -7764,11 +7818,12 @@ def _vista_contrato_publico(datos):
     bloques = _areas_contrato_publico(datos)
     subtotal = sum(bloque["subtotal"] for bloque in bloques)
     tax_total = sum(f.get("tax_amt") or 0 for bloque in bloques for f in bloque.get("filas") or [])
-    total = datos.get("total")
-    try:
-        total_num = float(total) if total is not None and total != "" else (subtotal + tax_total)
-    except (TypeError, ValueError):
-        total_num = subtotal + tax_total
+    snap_tasas = datos.get("snapshot") if isinstance(datos.get("snapshot"), dict) else {}
+    tasas_doc = _tasas_proyecto(snap_tasas)
+    overhead_doc = round(subtotal * tasas_doc["overhead_pct"] / 100.0, 2) if tasas_doc["op_enabled"] else 0.0
+    profit_doc = round(subtotal * tasas_doc["profit_pct"] / 100.0, 2) if tasas_doc["op_enabled"] else 0.0
+    grand_doc = round(subtotal + tax_total + overhead_doc + profit_doc, 2)
+    total_num = grand_doc
     fecha = str(datos.get("fecha") or datos.get("date") or "")[:10]
     totales = []
     if bloques:
@@ -7856,14 +7911,20 @@ def _vista_contrato_publico(datos):
         if not isinstance(room, dict):
             continue
         metrics = room.get("metrics") if isinstance(room.get("metrics"), dict) else {}
-        con_op = str(snapshot.get("contratista") or "general").strip().lower() != "sub"
+        tasas = _tasas_proyecto(snapshot)
+        con_op = bool(tasas.get("op_enabled"))
+        op_rate = ((tasas.get("overhead_pct") or 0) + (tasas.get("profit_pct") or 0)) / 100.0
         filas = []
-        for fila in _filas_area_para_cuarto(datos, room.get("id") or "", room.get("name") or ""):
+        room_rows = _aplicar_tax_filas(
+            _filas_area_para_cuarto(datos, room.get("id") or "", room.get("name") or ""),
+            tasas.get("tax_pct"),
+        )
+        for fila in room_rows:
             if not isinstance(fila, dict):
                 continue
             ext = round(_numero_publico(fila.get("precio_num")) * _numero_publico(fila.get("cantidad")), 2)
             tax_amt = _numero_publico(fila.get("tax_amt"))
-            op = round(ext * 0.20, 2) if con_op else 0.0
+            op = round(ext * op_rate, 2) if con_op else 0.0
             rcv = round(ext + tax_amt + op, 2)
             fila = dict(fila)
             fila["op_txt"] = _dinero_publico(op)
@@ -7952,9 +8013,14 @@ def _vista_contrato_publico(datos):
         "policy_number": str(snapshot.get("policyNumber") or snapshot.get("policy_number") or "").strip(),
         "type_of_loss": str(snapshot.get("typeOfLoss") or snapshot.get("type_of_loss") or "").strip(),
         "price_list": str(snapshot.get("priceList") or snapshot.get("price_list") or "").strip(),
-        "overhead_txt": _dinero_publico(round(subtotal * 0.10, 2) if str(snapshot.get("contratista") or "general").strip().lower() != "sub" else 0),
-        "profit_txt": _dinero_publico(round(subtotal * 0.10, 2) if str(snapshot.get("contratista") or "general").strip().lower() != "sub" else 0),
-        "grand_txt": _dinero_publico(total_num) if total_num or bloques else "",
+        "op_enabled": bool(tasas_doc.get("op_enabled")),
+        "overhead_pct": _pct_etiqueta(tasas_doc.get("overhead_pct") if tasas_doc.get("op_enabled") else 0),
+        "profit_pct": _pct_etiqueta(tasas_doc.get("profit_pct") if tasas_doc.get("op_enabled") else 0),
+        "tax_pct": _pct_etiqueta(tasas_doc.get("tax_pct")),
+        "tax_txt": _dinero_publico(tax_total),
+        "overhead_txt": _dinero_publico(overhead_doc),
+        "profit_txt": _dinero_publico(profit_doc),
+        "grand_txt": _dinero_publico(grand_doc) if grand_doc or bloques else "",
     }
 
 
