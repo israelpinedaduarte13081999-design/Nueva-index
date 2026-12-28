@@ -8399,7 +8399,7 @@ def api_contratistas():
     contratista, error = _exigir_contratista()
     if error:
         return error
-    email = str(body.get("email") or body.get("contact") or "").strip().lower()
+    # Login email is the account identity. Project Contractor Info must never rewrite it.
     nombre = str(
         body.get("nombre_empresa")
         or body.get("company")
@@ -8407,10 +8407,8 @@ def api_contratistas():
         or body.get("company_name")
         or ""
     ).strip()
-    if email and not _correo_valido(email):
-        return jsonify({"error": "Contractor email is not valid."}), 400
     try:
-        row = actualizar_contratista(contratista["token"], email or None, nombre or None)
+        row = actualizar_contratista(contratista["token"], None, nombre or None)
     except Exception as err:
         return _respuesta_tenant(err)
     if not row:
@@ -16617,19 +16615,7 @@ def _contratista_para_envio(data):
     contratista, error = _exigir_contratista()
     if error:
         return None, error
-    email = str(data.get("contact") or data.get("contactEmail") or "").strip().lower()
-    nombre = str(data.get("company") or data.get("nombre_empresa") or "").strip()
-    if email and not _correo_valido(email):
-        return None, (jsonify({"error": "Write a valid email in the Contact field."}), 400)
-    if email or nombre:
-        try:
-            fresco = actualizar_contratista(contratista["token"], email or None, nombre or None)
-        except Exception as err:
-            return None, _respuesta_tenant(err)
-        if not fresco:
-            return None, (jsonify({"error": "Contractor not authorized"}), 403)
-        fresco["token"] = contratista["token"]
-        contratista = fresco
+    # Sending a document must not rewrite the login account from project Contractor Info.
     if not _correo_valido(contratista.get("email")):
         return None, (jsonify({"error": "The contractor does not have a valid email in the database."}), 400)
     return contratista, None

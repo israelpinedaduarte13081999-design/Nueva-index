@@ -3499,17 +3499,11 @@
       markDirty();
       refreshWorkspace();
     });
-    document.getElementById("save-company-default").addEventListener("click", async () => {
+    document.getElementById("save-company-default").addEventListener("click", () => {
       if (LOCKED) return;
       readClaim();
       try { localStorage.setItem("quantix_company_defaults", JSON.stringify(docCompany)); } catch (err) { /* private mode */ }
-      const res = await fetch("/api/contratistas", {
-        method: "PATCH",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "Accept": "application/json" },
-        body: JSON.stringify({ nombre_empresa: docCompany.name, email: docCompany.email })
-      });
-      toast(res.ok ? "Datos de la empresa guardados." : "Company defaults saved on this device.", res.ok);
+      toast("Datos de la empresa guardados solo como valor por defecto de este navegador. La cuenta de login no se modifica.");
     });
     plan.rooms.forEach((room) => {
       writePoly(room, polyOf(room));
