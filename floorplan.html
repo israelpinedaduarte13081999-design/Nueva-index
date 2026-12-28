@@ -44,6 +44,8 @@
     .props .anchor-field { display: flex; flex-direction: row; align-items: center; gap: 6px; align-self: center; padding-bottom: 6px; font-weight: 650; color: #16324f; }
     .props input[type="text"] { width: 100%; min-width: 0; border: 1px solid #c5d0da; border-radius: 4px; padding: 4px 6px; }
     .props input[type="number"] { width: 52px; border: 1px solid #c5d0da; border-radius: 4px; padding: 4px 6px; }
+    .props select { min-width: 168px; border: 1px solid #c5d0da; border-radius: 4px; padding: 4px 6px; background: #fff; }
+    .props .unit { align-self: center; color: #526170; font-size: 11px; }
     .inline-name { position: absolute; z-index: 8; width: 168px; font: 700 14px Arial, sans-serif; text-align: center; border: 1px solid #16324f; border-radius: 3px; padding: 3px 6px; background: #fff; box-shadow: 0 6px 16px rgba(20,40,60,.16); }
     .props .pair { display: flex; gap: 4px; }
     .props .takeoff { flex: 1 1 180px; margin-left: 0; font-size: 13px; color: #16324f; align-self: center; min-width: 160px; }
@@ -269,6 +271,19 @@
       <span class="name-row"><input id="prop-name" type="text" list="room-names" autocomplete="off"><button type="button" class="clear-name" id="clear-name" title="Quitar nombre">✕</button></span>
     </label>
     <label class="anchor-field">Anclado<input id="prop-anchor" type="checkbox"></label>
+    <label class="cab-only" hidden>Type
+      <select id="cab-type">
+        <option value="base_cabinet">Base Cabinet (24")</option>
+        <option value="upper_cabinet">Upper Cabinet (12")</option>
+      </select>
+    </label>
+    <label class="cab-only" hidden>Length
+      <span class="pair"><input id="cab-l-ft" type="number" min="0" step="1"><span class="unit">ft</span><input id="cab-l-in" type="number" min="0" max="11" step="1"><span class="unit">in</span></span>
+    </label>
+    <label class="cab-only" hidden>Depth
+      <span class="pair"><input id="cab-d-ft" type="number" min="0" step="1"><span class="unit">ft</span><input id="cab-d-in" type="number" min="0" max="11" step="1"><span class="unit">in</span></span>
+    </label>
+    <div class="cab-only takeoff" id="cab-lf" hidden></div>
     <datalist id="room-names">
       <option value="Bedroom"></option>
       <option value="Master Bedroom"></option>
@@ -614,7 +629,22 @@
       if (selection && selection.type === "fixture") {
         const item = selectedFixture();
         if (item) {
-          handles.push(`<rect x="${item.x * PX}" y="${item.y * PX}" width="${item.width_ft * PX}" height="${item.length_ft * PX}" fill="none" stroke="#1f8a4c" stroke-width="1.6" pointer-events="none"/>`);
+          const x = item.x * PX, y = item.y * PX, w = item.width_ft * PX, h = item.length_ft * PX;
+          handles.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="#1f8a4c" stroke-width="1.6" pointer-events="none"/>`);
+          const spots = [
+            ["n", x + w / 2, y, "ns-resize"],
+            ["e", x + w, y + h / 2, "ew-resize"],
+            ["s", x + w / 2, y + h, "ns-resize"],
+            ["w", x, y + h / 2, "ew-resize"],
+            ["nw", x, y, "nwse-resize"],
+            ["ne", x + w, y, "nesw-resize"],
+            ["se", x + w, y + h, "nwse-resize"],
+            ["sw", x, y + h, "nesw-resize"]
+          ];
+          spots.forEach(([key, hx, hy, cursor]) => {
+            const attr = key.length === 1 ? `data-fx-edge="${key}"` : `data-fx-corner="${key}"`;
+            handles.push(`<rect ${attr} data-fixture-handle="${item.id}" pointer-events="all" x="${hx - 6}" y="${hy - 6}" width="12" height="12" rx="1" fill="#2f6fed" stroke="#fff" stroke-width="1.5" style="cursor:${cursor}"/>`);
+          });
         }
       }
       if (selection && selection.type === "wall") {
@@ -695,18 +725,159 @@
       if (!selection || selection.type !== "fixture") return null;
       return plan.fixtures.find((item) => item.id === selection.id) || null;
     }
+    let lastCabinetType = "base_cabinet";
+    function cabinetDepth(type) { return type === "upper_cabinet" ? 1 : 2; }
+    function applyFixtureBox(item) {
+      const run = Math.max(Number(item.length) || 0.5, 0.5);
+      const depth = Math.max(Number(item.depth) || 0.25, 0.25);
+      item.length = run;
+      item.depth = depth;
+      if (item.orient === "v") {
+        item.width_ft = depth;
+        item.length_ft = run;
+      } else {
+        item.orient = "h";
+        item.width_ft = run;
+        item.length_ft = depth;
+      }
+    }
+    function hydrateFixture(item) {
+      if (!item) return item;
+      const w = Number(item.width_ft) > 0 ? Number(item.width_ft) : 2;
+      const h = Number(item.length_ft) > 0 ? Number(item.length_ft) : 2;
+      item.width_ft = w;
+      item.length_ft = h;
+      if (!(Number(item.length) > 0)) item.length = Math.max(w, h);
+      if (!(Number(item.depth) > 0)) item.depth = Math.min(w, h);
+      if (item.orient !== "h" && item.orient !== "v") item.orient = w >= h ? "h" : "v";
+      if (item.blockType !== "upper_cabinet" && item.blockType !== "base_cabinet") {
+        item.blockType = item.depth <= 1.25 ? "upper_cabinet" : "base_cabinet";
+      }
+      applyFixtureBox(item);
+      return item;
+    }
+    function wallAxes() {
+      const xs = [], ys = [];
+      plan.rooms.forEach((room) => polyOf(room).forEach((p) => { xs.push(p.x); ys.push(p.y); }));
+      (plan.walls || []).forEach((wall) => { xs.push(wall.x1, wall.x2); ys.push(wall.y1, wall.y2); });
+      return { xs, ys };
+    }
+    function nearestWall(value, list, reach) {
+      let best = null;
+      list.forEach((axis) => {
+        const d = Math.abs(axis - value);
+        if (d <= reach && (best == null || d < Math.abs(best - value))) best = axis;
+      });
+      return best;
+    }
+    function keepCabinetWall(item, nextDepth) {
+      const axes = wallAxes();
+      const reach = 0.55;
+      if (item.orient === "v") {
+        const left = nearestWall(item.x, axes.xs, reach);
+        const right = nearestWall(item.x + item.width_ft, axes.xs, reach);
+        if (right != null && (left == null || Math.abs(right - (item.x + item.width_ft)) <= Math.abs(left - item.x))) item.x = item.x + item.width_ft - nextDepth;
+      } else {
+        const top = nearestWall(item.y, axes.ys, reach);
+        const bottom = nearestWall(item.y + item.length_ft, axes.ys, reach);
+        if (bottom != null && (top == null || Math.abs(bottom - (item.y + item.length_ft)) <= Math.abs(top - item.y))) item.y = item.y + item.length_ft - nextDepth;
+      }
+      item.depth = nextDepth;
+      applyFixtureBox(item);
+    }
+    function setCabinetType(item, type) {
+      item.blockType = type === "upper_cabinet" ? "upper_cabinet" : "base_cabinet";
+      lastCabinetType = item.blockType;
+      keepCabinetWall(item, cabinetDepth(item.blockType));
+    }
+    function makeCabinet(rect, type) {
+      const horizontal = rect.w >= rect.h;
+      const item = {
+        id: uid("fx"),
+        name: "Cabinet",
+        blockType: type === "upper_cabinet" ? "upper_cabinet" : "base_cabinet",
+        orient: horizontal ? "h" : "v",
+        length: Math.max(horizontal ? rect.w : rect.h, 0.5),
+        depth: cabinetDepth(type),
+        x: rect.x,
+        y: rect.y,
+        anchored: false
+      };
+      applyFixtureBox(item);
+      const axes = wallAxes();
+      if (item.orient === "h") {
+        const top = nearestWall(rect.y, axes.ys, 0.55);
+        const bottom = nearestWall(rect.y + rect.h, axes.ys, 0.55);
+        if (bottom != null && (top == null || Math.abs(bottom - (rect.y + rect.h)) <= Math.abs((top || 0) - rect.y))) item.y = (bottom != null ? bottom : rect.y + rect.h) - item.depth;
+        else if (top != null) item.y = top;
+        const left = nearestWall(rect.x, axes.xs, 0.55);
+        if (left != null) item.x = left;
+      } else {
+        const left = nearestWall(rect.x, axes.xs, 0.55);
+        const right = nearestWall(rect.x + rect.w, axes.xs, 0.55);
+        if (right != null && (left == null || Math.abs(right - (rect.x + rect.w)) <= Math.abs((left || 0) - rect.x))) item.x = right - item.depth;
+        else if (left != null) item.x = left;
+        const top = nearestWall(rect.y, axes.ys, 0.55);
+        if (top != null) item.y = top;
+      }
+      lastCabinetType = item.blockType;
+      return item;
+    }
+    function resizeCabinet(item, handle, origin, ft, mods) {
+      const reach = mods && mods.alt ? 0 : Math.max(pxToFt(10), 0.2);
+      const axes = wallAxes();
+      let x1 = origin.x;
+      let y1 = origin.y;
+      let x2 = origin.x + origin.w;
+      let y2 = origin.y + origin.h;
+      const snapX = (value) => reach ? (nearestWall(value, axes.xs, reach) ?? value) : value;
+      const snapY = (value) => reach ? (nearestWall(value, axes.ys, reach) ?? value) : value;
+      if (handle.indexOf("w") >= 0) x1 = snapX(ft.x);
+      if (handle.indexOf("e") >= 0) x2 = snapX(ft.x);
+      if (handle.indexOf("n") >= 0) y1 = snapY(ft.y);
+      if (handle.indexOf("s") >= 0) y2 = snapY(ft.y);
+      if (x2 - x1 < 0.25) {
+        if (handle.indexOf("w") >= 0) x1 = x2 - 0.25;
+        else x2 = x1 + 0.25;
+      }
+      if (y2 - y1 < 0.25) {
+        if (handle.indexOf("n") >= 0) y1 = y2 - 0.25;
+        else y2 = y1 + 0.25;
+      }
+      item.x = x1;
+      item.y = y1;
+      item.width_ft = x2 - x1;
+      item.length_ft = y2 - y1;
+      item.orient = item.width_ft >= item.length_ft ? "h" : "v";
+      item.length = Math.max(item.width_ft, item.length_ft);
+      item.depth = Math.min(item.width_ft, item.length_ft);
+      applyFixtureBox(item);
+    }
     function syncBar() {
       const bar = document.getElementById("props");
       const room = selection && selection.type === "room" ? raw(selection.id) : null;
       const fixture = selectedFixture();
       bar.hidden = !room && !fixture;
       document.querySelectorAll(".room-only").forEach((el) => { el.hidden = !room; });
+      document.querySelectorAll(".cab-only").forEach((el) => { el.hidden = !fixture; });
       if (!room && !fixture) { document.getElementById("takeoff").textContent = ""; return; }
       if (fixture) {
+        hydrateFixture(fixture);
         document.getElementById("takeoff").textContent = "";
-        if (bar.contains(document.activeElement)) return;
-        document.getElementById("prop-name").value = fixture.name || "";
+        document.getElementById("cab-lf").textContent = (Number(fixture.length) || 0).toFixed(2) + " LF";
+        const activeId = document.activeElement && document.activeElement.id;
+        if (activeId !== "prop-name") document.getElementById("prop-name").value = fixture.name || "";
         document.getElementById("prop-anchor").checked = !!fixture.anchored;
+        if (activeId !== "cab-type") document.getElementById("cab-type").value = fixture.blockType === "upper_cabinet" ? "upper_cabinet" : "base_cabinet";
+        const run = splitFt(fixture.length), deep = splitFt(fixture.depth);
+        if (activeId !== "cab-l-ft" && activeId !== "cab-l-in") {
+          document.getElementById("cab-l-ft").value = run.ft;
+          document.getElementById("cab-l-in").value = run.inch;
+        }
+        if (activeId !== "cab-d-ft" && activeId !== "cab-d-in") {
+          document.getElementById("cab-d-ft").value = deep.ft;
+          document.getElementById("cab-d-in").value = deep.inch;
+        }
         return;
       }
       const ready = projectWithTakeoff(plan).rooms.find((item) => item.id === room.id);
@@ -732,8 +903,22 @@
       if (fixture) {
         if (LOCKED) return;
         remember();
+        hydrateFixture(fixture);
         fixture.name = document.getElementById("prop-name").value.replace(/\s+/g, " ").trim();
         fixture.anchored = document.getElementById("prop-anchor").checked;
+        const nextType = document.getElementById("cab-type").value === "upper_cabinet" ? "upper_cabinet" : "base_cabinet";
+        if (nextType !== fixture.blockType) {
+          setCabinetType(fixture, nextType);
+          const deep = splitFt(fixture.depth);
+          document.getElementById("cab-d-ft").value = deep.ft;
+          document.getElementById("cab-d-in").value = deep.inch;
+        } else {
+          const run = Math.max(joinFt(document.getElementById("cab-l-ft").value, document.getElementById("cab-l-in").value), 0.5);
+          const deep = Math.max(joinFt(document.getElementById("cab-d-ft").value, document.getElementById("cab-d-in").value), 0.25);
+          fixture.length = run;
+          if (Math.abs(deep - fixture.depth) > 1e-6) keepCabinetWall(fixture, deep);
+          else applyFixtureBox(fixture);
+        }
         markDirty();
         paint();
         return;
@@ -1622,6 +1807,7 @@
     }
 
     document.getElementById("props").addEventListener("input", applyProps);
+    document.getElementById("cab-type").addEventListener("change", applyProps);
     document.querySelectorAll(".tabs button").forEach((btn) => btn.addEventListener("click", () => {
       document.querySelectorAll(".tabs button").forEach((item) => item.classList.toggle("on", item === btn));
       document.getElementById("tools").hidden = btn.dataset.tab !== "tools";
@@ -1943,6 +2129,13 @@
       document.getElementById("draft").innerHTML = (adj.dots || []).map((p) => `<circle cx="${p.x * PX}" cy="${p.y * PX}" r="5.5" fill="#1f8a4c" stroke="#fff" stroke-width="1.5"/>`).join("") + guideMarkup({ x: adj.guideX, y: adj.guideY });
       showLiveMetrics(raw(drag.id), drag.origin.map((p) => ({ x: p.x + adj.dx, y: p.y + adj.dy })));
     }
+    function previewCabinet(sample) {
+      const item = plan.fixtures.find((entry) => entry.id === drag.id);
+      if (!item) return;
+      resizeCabinet(item, drag.handle, drag.origin, clientToFt(sample), sample);
+      paint();
+      markDirty();
+    }
     function previewFixture(sample) {
       if (!drag.armed) {
         const traveled = Math.hypot((sample.x || 0) - drag.sx, (sample.y || 0) - drag.sy);
@@ -2010,6 +2203,7 @@
       if (drag && drag.kind === "pan") return previewPan(sample);
       if (drag && drag.kind === "move") return previewMove(sample);
       if (drag && drag.kind === "move-fixture") return previewFixture(sample);
+      if (drag && (drag.kind === "fx-edge" || drag.kind === "fx-corner")) return previewCabinet(sample);
       if (drag && drag.kind === "edge") return previewEdge(sample);
       if (drag && drag.kind === "corner") return previewCorner(sample);
       if (drag && drag.kind === "vertex") return previewVertex(sample);
@@ -2166,6 +2360,25 @@
       const ft = clientToFt(ev);
       if (ev.button === 1) { drag = { kind: "pan", x: ev.clientX, y: ev.clientY, vx: view.x, vy: view.y }; return; }
       if (ev.button !== 0) return;
+      const fxCorner = ev.target.closest && ev.target.closest("[data-fx-corner]");
+      const fxEdge = ev.target.closest && ev.target.closest("[data-fx-edge]");
+      if ((fxCorner || fxEdge) && !LOCKED) {
+        ev.stopPropagation();
+        const id = (fxCorner || fxEdge).dataset.fixtureHandle;
+        const item = plan.fixtures.find((entry) => entry.id === id);
+        if (item) {
+          remember();
+          selection = { type: "fixture", id: item.id };
+          hydrateFixture(item);
+          drag = {
+            kind: fxCorner ? "fx-corner" : "fx-edge",
+            id: item.id,
+            handle: fxCorner ? fxCorner.dataset.fxCorner : fxEdge.dataset.fxEdge,
+            origin: { x: item.x, y: item.y, w: item.width_ft, h: item.length_ft }
+          };
+          return;
+        }
+      }
       const corner = ev.target.closest && ev.target.closest("[data-corner]");
       if (corner && !LOCKED) {
         ev.stopPropagation();
@@ -2377,7 +2590,7 @@
         if (moved) paint();
         return;
       }
-      if (drag.kind === "edge" || drag.kind === "vertex" || drag.kind === "corner") {
+      if (drag.kind === "edge" || drag.kind === "vertex" || drag.kind === "corner" || drag.kind === "fx-edge" || drag.kind === "fx-corner") {
         applyPointer(sample);
         drag = null;
         paint();
@@ -2392,7 +2605,7 @@
       if (!LOCKED && Math.abs(rect.w) >= 0.5 && Math.abs(rect.h) >= 0.5) {
         remember();
         if (drag.kind === "block") {
-          const item = { id: uid("fx"), name: "Cabinet", x: rect.x, y: rect.y, width_ft: rect.w, length_ft: rect.h };
+          const item = makeCabinet(rect, lastCabinetType);
           plan.fixtures.push(item);
           selection = { type: "fixture", id: item.id };
           markDirty();
@@ -3092,6 +3305,7 @@
       writePoly(room, polyOf(room));
       if (room.anchored == null && sharesWall(room)) room.anchored = true;
     });
+    plan.fixtures.forEach((item) => hydrateFixture(item));
     document.getElementById("fit").click();
     setTool("select");
     if (plan.rooms[0]) selectRoom(plan.rooms[0].id);

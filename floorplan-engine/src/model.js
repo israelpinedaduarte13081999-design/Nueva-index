@@ -102,13 +102,44 @@ function normalizeWall(item, index) {
 }
 
 function normalizeFixture(item, index) {
+  let width = Number(item.width_ft) > 0 ? Number(item.width_ft) : 0;
+  let height = Number(item.length_ft) > 0 ? Number(item.length_ft) : 0;
+  let run = Number(item.length) > 0 ? Number(item.length) : 0;
+  let depth = Number(item.depth) > 0 ? Number(item.depth) : 0;
+  let orient = item.orient === "v" || item.orient === "h" ? item.orient : "";
+  if (run > 0 && depth > 0) {
+    if (!orient) orient = width > 0 && height > 0 && height > width ? "v" : "h";
+    if (orient === "v") {
+      width = depth;
+      height = run;
+    } else {
+      orient = "h";
+      width = run;
+      height = depth;
+    }
+  } else {
+    if (!(width > 0)) width = 2;
+    if (!(height > 0)) height = 2;
+    run = Math.max(width, height);
+    depth = Math.min(width, height);
+    orient = width >= height ? "h" : "v";
+  }
+  const blockType = item.blockType === "upper_cabinet"
+    ? "upper_cabinet"
+    : item.blockType === "base_cabinet"
+      ? "base_cabinet"
+      : depth <= 1.25 ? "upper_cabinet" : "base_cabinet";
   return {
     id: item.id || `fixture-${index + 1}`,
     name: item.name == null ? "Cabinet" : String(item.name).replace(/\s+/g, " ").trim(),
     x: Number(item.x) || 0,
     y: Number(item.y) || 0,
-    width_ft: Number(item.width_ft) > 0 ? Number(item.width_ft) : 1.5,
-    length_ft: Number(item.length_ft) > 0 ? Number(item.length_ft) : 2,
+    width_ft: width,
+    length_ft: height,
+    blockType,
+    length: run,
+    depth,
+    orient,
   };
 }
 

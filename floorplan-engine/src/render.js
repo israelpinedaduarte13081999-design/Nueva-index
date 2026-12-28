@@ -147,7 +147,7 @@ export function renderFullPlanSVG(projectInput) {
     bodies.push(built.body);
   });
   const parts = [floors.join(""), bodies.join("")];
-  project.fixtures.forEach((fixture) => parts.push(drawFixture(fixture)));
+  parts.push(drawFixtures(project.fixtures));
   (project.walls || []).forEach((wall) => parts.push(drawLooseWall(project, wall)));
   const all = [];
   project.rooms.forEach((room) => room.points.forEach((p) => all.push(p)));
@@ -415,11 +415,19 @@ function drawLooseWall(project, wall) {
   );
 }
 
+function drawFixtures(fixtures) {
+  const list = fixtures || [];
+  const bases = list.filter((fixture) => fixture.blockType !== "upper_cabinet");
+  const uppers = list.filter((fixture) => fixture.blockType === "upper_cabinet");
+  return bases.concat(uppers).map(drawFixture).join("");
+}
+
 function drawFixture(fixture) {
   const x = fixture.x * PX;
   const y = fixture.y * PX;
   const w = fixture.width_ft * PX;
   const h = fixture.length_ft * PX;
+  const upper = fixture.blockType === "upper_cabinet";
   const name = String(fixture.name || "").trim();
   let label = "";
   if (name) {
@@ -430,9 +438,12 @@ function drawFixture(fixture) {
       `font-family="Arial, Helvetica, sans-serif" font-size="8" font-weight="600" text-anchor="middle" ` +
       `dominant-baseline="middle" style="cursor:text">${esc(name)}</text>`;
   }
+  const fill = upper ? "#ffffff" : "#fff";
+  const fillOpacity = upper ? "0" : "1";
+  const dash = upper ? ` stroke-dasharray="5 3"` : "";
   return (
     `<g data-fixture="${esc(fixture.id || "")}">` +
-    `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="#fff" stroke="#1b7f3a" stroke-width="1.4"/>` +
+    `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="${fill}" fill-opacity="${fillOpacity}" stroke="#1b7f3a" stroke-width="1.4"${dash} pointer-events="all"/>` +
     label +
     `</g>`
   );
@@ -460,7 +471,7 @@ export function renderPlanInner(projectInput) {
     bodies.push(`<g data-room-group="${esc(room.id)}">${built.body}</g>`);
   });
   const parts = [floors.join(""), bodies.join("")];
-  project.fixtures.forEach((fixture) => parts.push(drawFixture(fixture)));
+  parts.push(drawFixtures(project.fixtures));
   (project.walls || []).forEach((wall) => parts.push(drawLooseWall(project, wall)));
   const all = [];
   project.rooms.forEach((room) => room.points.forEach((p) => all.push(p)));
