@@ -417,7 +417,7 @@
   </div>
   <script id="boot" type="application/json">{{ sketch|tojson }}</script>
   <script type="module">
-    import { PLAN_PX, edgesOf, formatFtIn, pointOnEdge, polygonArea, projectWithTakeoff, rectanglePoints, renderPlanInner, renderRoomPieces, splitPolygon } from "/floorplan-engine/index.js";
+    import { PLAN_PX, edgesOf, formatFtIn, insertJunctions, partitionPlan, pointOnEdge, polygonArea, projectWithTakeoff, rectanglePoints, renderPlanInner, renderRoomPieces, signedArea, splitPolygon } from "/floorplan-engine/index.js";
 
     const DOC = {{ doc_id|tojson }};
     const BACK = {{ volver|tojson }};
@@ -515,8 +515,11 @@
       return { x: dx / ctm.a, y: dy / ctm.d };
     }
     function polyOf(room) {
-      if (Array.isArray(room.polygon) && room.polygon.length >= 3) return room.polygon.map((p) => ({ x: Number(p.x) || 0, y: Number(p.y) || 0 }));
-      return rectanglePoints(Number(room.x) || 0, Number(room.y) || 0, Number(room.width_ft) > 0 ? Number(room.width_ft) : 10, Number(room.length_ft) > 0 ? Number(room.length_ft) : 10);
+      const ring = Array.isArray(room.vertices) && room.vertices.length >= 3 ? room.vertices : Array.isArray(room.polygon) && room.polygon.length >= 3 ? room.polygon : null;
+      if (ring) return ring.map((p) => ({ x: Number(p.x) || 0, y: Number(p.y) || 0 }));
+      const width = Number(room.width_ft) > 0 ? Number(room.width_ft) : Number(room.width) > 0 ? Number(room.width) : 10;
+      const length = Number(room.length_ft) > 0 ? Number(room.length_ft) : Number(room.length) > 0 ? Number(room.length) : Number(room.height) > 0 ? Number(room.height) : 10;
+      return rectanglePoints(Number(room.x) || 0, Number(room.y) || 0, width, length);
     }
     function bounds(pts) {
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -524,14 +527,17 @@
       return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
     }
     function writePoly(room, pts) {
-      const b = bounds(pts);
-      const rectangular = pts.length === 4 && pts.every((p) => Math.abs(p.x - b.x) < 0.02 || Math.abs(p.x - (b.x + b.w)) < 0.02) && pts.every((p) => Math.abs(p.y - b.y) < 0.02 || Math.abs(p.y - (b.y + b.h)) < 0.02);
+      let ring = (pts || []).map((p) => ({ x: Number(p.x) || 0, y: Number(p.y) || 0 }));
+      if (ring.length >= 3 && signedArea(ring) < 0) ring = ring.slice().reverse();
+      const b = bounds(ring);
+      const rectangular = ring.length === 4 && ring.every((p) => Math.abs(p.x - b.x) < 0.02 || Math.abs(p.x - (b.x + b.w)) < 0.02) && ring.every((p) => Math.abs(p.y - b.y) < 0.02 || Math.abs(p.y - (b.y + b.h)) < 0.02);
       room.x = b.x;
       room.y = b.y;
       room.width_ft = Math.max(b.w, 0.5);
       room.length_ft = Math.max(b.h, 0.5);
+      room.vertices = ring;
       if (rectangular) delete room.polygon;
-      else room.polygon = pts;
+      else room.polygon = ring;
     }
     function inside(pts, p) {
       let c = false;
@@ -755,17 +761,96 @@
       paint();
     }
     function hint(text) { document.getElementById("hint").textContent = text; }
+    function strokesFromPoints(pts) {
+      const strokes = [];
+      for (let i = 1; i < pts.length; i += 1) {
+        strokes.push({ x1: pts[i - 1].x, y1: pts[i - 1].y, x2: pts[i].x, y2: pts[i].y });
+      }
+      return strokes;
+    }
+    function commitPartition(strokes) {
+      if (!strokes.length) return false;
+      const anchors = [];
+      strokes.forEach((seg) => {
+        anchors.push({ x: seg.x1, y: seg.y1 }, { x: seg.x2, y: seg.y2 });
+      });
+      const before = plan.rooms.map((room) => ({
+        id: room.id,
+        points: insertJunctions(polyOf(room), anchors),
+        openings: (room.openings || []).map((op) => ({ ...op })),
+        oldPoints: polyOf(room),
+      }));
+      const result = partitionPlan(before.map((item) => ({ id: item.id, points: item.points })), plan.walls || [], strokes);
+      const created = result.rooms.some((item) => item.fresh);
+      const reshaped = result.rooms.some((item) => {
+        if (!item.sourceId) return false;
+        const prior = before.find((entry) => entry.id === item.sourceId);
+        return prior && Math.abs(polygonArea(prior.oldPoints) - polygonArea(item.points)) > 0.05;
+      });
+      if (!created && !reshaped) {
+        let junction = false;
+        before.forEach((item) => {
+          const room = raw(item.id);
+          if (room && item.points.length !== item.oldPoints.length) {
+            writePoly(room, item.points);
+            junction = true;
+          }
+        });
+        if (junction) {
+          markDirty();
+          paint();
+        }
+        return false;
+      }
+      const nextRooms = [];
+      result.rooms.forEach((item) => {
+        const parentSnap = before.find((entry) => entry.id === (item.sourceId || item.parentId));
+        if (item.sourceId && raw(item.sourceId) && !nextRooms.some((room) => room.id === item.sourceId)) {
+          const room = raw(item.sourceId);
+          writePoly(room, item.points);
+          room.openings = remapOpenings(parentSnap ? parentSnap.openings : [], parentSnap ? parentSnap.oldPoints : item.points, polyOf(room));
+          nextRooms.push(room);
+          return;
+        }
+        const room = {
+          id: uid("room"),
+          name: nextRoomName(),
+          included: true,
+          height_ft: parentSnap && raw(parentSnap.id) ? raw(parentSnap.id).height_ft || 8 : 8,
+          openings: [],
+        };
+        writePoly(room, item.points);
+        if (parentSnap) room.openings = remapOpenings(parentSnap.openings, parentSnap.oldPoints, polyOf(room));
+        plan.rooms.push(room);
+        nextRooms.push(room);
+      });
+      plan.rooms = nextRooms;
+      plan.walls = (result.walls || []).map((wall) => ({
+        id: wall.id || uid("wall"),
+        x1: wall.x1,
+        y1: wall.y1,
+        x2: wall.x2,
+        y2: wall.y2,
+      }));
+      nextRooms.forEach((room) => {
+        lockShared(room);
+        if (room.included !== false) areaFor(room.id, room.name || "");
+      });
+      const freshRoom = nextRooms.find((room) => !before.some((item) => item.id === room.id));
+      if (freshRoom) selection = { type: "room", id: freshRoom.id };
+      else if (nextRooms[0]) selection = { type: "room", id: nextRooms[0].id };
+      markDirty();
+      paint();
+      return true;
+    }
     function commitOpenChain() {
       const pts = chain.slice();
-      const closed = polygonFromChain(pts);
       chain = [];
       snapDots = [];
-      if (closed) {
-        remember();
-        createRoomFromPoly(closed);
-        return;
-      }
+      snapMark = null;
       if (pts.length >= 2) {
+        remember();
+        if (commitPartition(strokesFromPoints(pts))) return;
         for (let i = 1; i < pts.length; i += 1) {
           plan.walls.push({ id: uid("wall"), x1: pts[i - 1].x, y1: pts[i - 1].y, x2: pts[i].x, y2: pts[i].y });
         }
@@ -914,35 +999,58 @@
         .map((p) => p.map((v) => Math.round(v * 100) / 100).join(",")).join(" ");
       return `<polygon points="${pts}" fill="#ffffff" stroke="#000000" stroke-width="1.5" stroke-linejoin="miter" stroke-miterlimit="2" pointer-events="none"/>`;
     }
+    let snapMark = null;
     function magnetAt(ft, reach) {
-      let best = null;
-      const consider = (p, kind) => {
+      let corner = null;
+      let wallHit = null;
+      const considerCorner = (p) => {
         const d = pointDist(ft, p);
-        const limit = kind === "corner" ? reach : reach * 0.85;
-        if (d > limit) return;
-        const score = d - (kind === "corner" ? reach * 0.15 : 0);
-        if (!best || score < best.score) best = { x: p.x, y: p.y, kind, score, d };
+        if (d <= reach && (!corner || d < corner.d)) corner = { x: p.x, y: p.y, kind: "corner", d };
+      };
+      const considerWall = (edgePoint, d) => {
+        if (d <= reach && (!wallHit || d < wallHit.d)) wallHit = { x: edgePoint.x, y: edgePoint.y, kind: "wall", d };
       };
       plan.rooms.forEach((room) => {
         const pts = polyOf(room);
-        pts.forEach((p) => consider(p, "corner"));
+        pts.forEach((p) => considerCorner(p));
         edgesOf(pts).forEach((edge) => {
           let t = (ft.x - edge.a.x) * edge.ux + (ft.y - edge.a.y) * edge.uy;
           t = Math.max(0, Math.min(edge.length, t));
-          consider(pointOnEdge(edge, t), "wall");
+          const hit = pointOnEdge(edge, t);
+          considerWall(hit, pointDist(ft, hit));
         });
       });
-      chain.forEach((p) => consider(p, "corner"));
+      chain.forEach((p) => considerCorner(p));
       (plan.walls || []).forEach((wall) => {
-        consider({ x: wall.x1, y: wall.y1 }, "corner");
-        consider({ x: wall.x2, y: wall.y2 }, "corner");
+        considerCorner({ x: wall.x1, y: wall.y1 });
+        considerCorner({ x: wall.x2, y: wall.y2 });
+        const a = { x: wall.x1, y: wall.y1 };
+        const b = { x: wall.x2, y: wall.y2 };
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len2 = dx * dx + dy * dy || 1;
+        let t = ((ft.x - a.x) * dx + (ft.y - a.y) * dy) / len2;
+        t = Math.max(0, Math.min(1, t));
+        const hit = { x: a.x + dx * t, y: a.y + dy * t };
+        considerWall(hit, pointDist(ft, hit));
       });
-      return best;
+      return corner || wallHit;
     }
     function nextWallPoint(ft, mods) {
       const alt = !!(mods && mods.alt);
       const shift = !!(mods && mods.shift);
       let p = { x: ft.x, y: ft.y };
+      snapMark = null;
+      if (alt) {
+        liveGuides = { x: null, y: null };
+        return p;
+      }
+      const magnet = magnetAt(p, pxToFt(14));
+      if (magnet) {
+        snapMark = magnet;
+        liveGuides = { x: null, y: null };
+        return { x: magnet.x, y: magnet.y };
+      }
       let lockX = false;
       let lockY = false;
       if (chain.length) {
@@ -952,28 +1060,21 @@
         if (shift) {
           if (Math.abs(dx) >= Math.abs(dy)) { p.y = last.y; lockY = true; }
           else { p.x = last.x; lockX = true; }
-        } else if (!alt) {
+        } else {
           const reach = pxToFt(8);
           if (Math.abs(dy) <= reach && Math.abs(dy) < Math.abs(dx)) { p.y = last.y; lockY = true; }
           else if (Math.abs(dx) <= reach) { p.x = last.x; lockX = true; }
         }
       }
-      if (!alt) {
-        p = snapAxes(p, { x: lockX, y: lockY });
-        const magnet = magnetAt(p, pxToFt(10));
-        if (magnet) {
-          p = { x: magnet.x, y: magnet.y };
-          snapAxes(p, { x: true, y: true });
-        }
-        if (snapStep() / pxToFt(1) >= 16) {
-          const reach = pxToFt(8);
-          const step = snapStep();
-          const gx = Math.round(p.x / step) * step;
-          const gy = Math.round(p.y / step) * step;
-          if (liveGuides.x == null && Math.abs(gx - p.x) <= reach) p.x = gx;
-          if (liveGuides.y == null && Math.abs(gy - p.y) <= reach) p.y = gy;
-        }
-      } else liveGuides = { x: null, y: null };
+      p = snapAxes(p, { x: lockX, y: lockY });
+      if (snapStep() / pxToFt(1) >= 16) {
+        const reach = pxToFt(8);
+        const step = snapStep();
+        const gx = Math.round(p.x / step) * step;
+        const gy = Math.round(p.y / step) * step;
+        if (liveGuides.x == null && Math.abs(gx - p.x) <= reach) p.x = gx;
+        if (liveGuides.y == null && Math.abs(gy - p.y) <= reach) p.y = gy;
+      }
       return p;
     }
     function paintChain(cursor, mods) {
@@ -997,7 +1098,11 @@
       }
       html += guideMarkup();
       const dot = target || chain[chain.length - 1];
-      if (dot) html += `<circle cx="${dot.x * PX}" cy="${dot.y * PX}" r="5.5" fill="#1f8a4c" stroke="#fff" stroke-width="1.5"/>`;
+      if (snapMark) {
+        const color = snapMark.kind === "corner" ? "#1d4ed8" : "#ea580c";
+        html += `<circle cx="${snapMark.x * PX}" cy="${snapMark.y * PX}" r="8" fill="none" stroke="${color}" stroke-width="2"/>`;
+        html += `<circle cx="${snapMark.x * PX}" cy="${snapMark.y * PX}" r="3.5" fill="${color}" stroke="#fff" stroke-width="1.2"/>`;
+      } else if (dot) html += `<circle cx="${dot.x * PX}" cy="${dot.y * PX}" r="5.5" fill="#1f8a4c" stroke="#fff" stroke-width="1.5"/>`;
       document.getElementById("draft").innerHTML = html;
     }
     function closeReach() { return Math.max(0.85, pxToFt(18)); }
@@ -1112,79 +1217,25 @@
     function trySplitRoom(start, end, alt) {
       if (!start || !end || pointDist(start, end) < 0.4) return false;
       const lined = axisSegment(start, end, alt);
-      const reach = pxToFt(14);
-      const len = pointDist(lined.a, lined.b) || 1;
-      const ux = (lined.b.x - lined.a.x) / len;
-      const uy = (lined.b.y - lined.a.y) / len;
-      const extended = {
-        a: { x: lined.a.x - ux * reach, y: lined.a.y - uy * reach },
-        b: { x: lined.b.x + ux * reach, y: lined.b.y + uy * reach }
-      };
-      let best = null;
-      plan.rooms.forEach((room) => {
-        const pts = polyOf(room);
-        const parts = splitPolygon(pts, extended.a, extended.b);
-        if (!parts) return;
-        const cut = parts.a;
-        const mid = { x: (cut[0].x + cut[cut.length - 1].x) / 2, y: (cut[0].y + cut[cut.length - 1].y) / 2 };
-        const center = pts.reduce((sum, p) => ({ x: sum.x + p.x, y: sum.y + p.y }), { x: 0, y: 0 });
-        center.x /= pts.length;
-        center.y /= pts.length;
-        const probe = inside(pts, mid) ? mid : { x: mid.x * 0.8 + center.x * 0.2, y: mid.y * 0.8 + center.y * 0.2 };
-        if (!inside(pts, probe)) return;
-        const area = Math.abs(polygonArea(pts));
-        if (!best || area < best.area) best = { room, parts, area };
-      });
-      if (!best) return false;
-      const pieceA = insetDivider(best.parts.a);
-      const pieceB = insetDivider(best.parts.b);
-      const boxA = bounds(pieceA);
-      const boxB = bounds(pieceB);
-      if (Math.abs(polygonArea(pieceA)) < 1 || Math.abs(polygonArea(pieceB)) < 1 || boxA.w < 0.5 || boxA.h < 0.5 || boxB.w < 0.5 || boxB.h < 0.5) return false;
-      remember();
-      const room = best.room;
-      const oldPts = polyOf(room);
-      const oldOpen = (room.openings || []).map((op) => ({ ...op }));
-      writePoly(room, pieceA);
-      room.openings = remapOpenings(oldOpen, oldPts, polyOf(room));
-      const created = {
-        id: uid("room"),
-        name: nextRoomName(),
-        included: room.included !== false,
-        height_ft: room.height_ft || 8,
-        openings: []
-      };
-      writePoly(created, pieceB);
-      created.openings = remapOpenings(oldOpen, oldPts, polyOf(created));
-      plan.rooms.push(created);
-      lockShared(room);
-      lockShared(created);
-      selection = { type: "room", id: created.id };
-      markDirty();
-      paint();
-      hint(room.name + " and " + created.name + " are both active. Drag the shared wall to resize them together.");
-      return true;
+      return commitPartition([{ x1: lined.a.x, y1: lined.a.y, x2: lined.b.x, y2: lined.b.y }]);
     }
     function addWallPoint(ft, mods) {
       const p = nextWallPoint(ft, mods);
       const last = chain[chain.length - 1];
       if (last && pointDist(last, p) < 0.2) return;
-      if (last && trySplitRoom(last, p, mods && mods.alt)) {
-        chain = [];
-        snapDots = [];
-        document.getElementById("draft").innerHTML = "";
-        setTool("select");
-        return;
-      }
-      remember();
-      const closed = polygonFromChain(chain.concat([p]));
-      if (closed) {
-        chain = [];
-        snapDots = [];
-        document.getElementById("draft").innerHTML = "";
-        createRoomFromPoly(closed);
-        setTool("select");
-        return;
+      const nextChain = last ? chain.concat([p]) : [p];
+      if (last) {
+        const before = JSON.stringify({ rooms: plan.rooms, walls: plan.walls });
+        remember();
+        if (commitPartition(strokesFromPoints(nextChain))) {
+          chain = [];
+          snapDots = [];
+          snapMark = null;
+          document.getElementById("draft").innerHTML = "";
+          setTool("select");
+          return;
+        }
+        if (JSON.stringify({ rooms: plan.rooms, walls: plan.walls }) === before) history.pop();
       }
       chain.push(p);
       chainStamp = Date.now();
@@ -2147,7 +2198,7 @@
       if (LOCKED && tool !== "select") return;
       if (tool === "wall") {
         if (ev.detail > 1) return;
-        drag = { kind: "wall", detail: ev.detail || 1, x: ev.clientX, y: ev.clientY, ft };
+        drag = { kind: "wall", detail: ev.detail || 1, x: ev.clientX, y: ev.clientY, ft: nextWallPoint(ft, ev) };
         return;
       }
       if (tool === "door") return placeOpening("door", ft);
@@ -2265,13 +2316,20 @@
         const moved = Math.hypot((ev.clientX || 0) - (drag.x || 0), (ev.clientY || 0) - (drag.y || 0));
         drag = null;
         if (detail > 1 || ev.button !== 0) return;
-        const end = clientToFt(sample);
-        if (moved >= 8 && start && trySplitRoom(start, end, sample.alt)) {
-          chain = [];
-          snapDots = [];
-          document.getElementById("draft").innerHTML = "";
-          setTool("select");
-          return;
+        const end = nextWallPoint(clientToFt(sample), sample);
+        if (moved >= 8 && start) {
+          const before = JSON.stringify({ rooms: plan.rooms, walls: plan.walls });
+          remember();
+          if (commitPartition([{ x1: start.x, y1: start.y, x2: end.x, y2: end.y }])) {
+            chain = [];
+            snapDots = [];
+            snapMark = null;
+            document.getElementById("draft").innerHTML = "";
+            setTool("select");
+            return;
+          }
+          if (JSON.stringify({ rooms: plan.rooms, walls: plan.walls }) === before) history.pop();
+          if (!chain.length && start) chain.push({ x: start.x, y: start.y });
         }
         addWallPoint(end, sample);
         return;
@@ -3030,7 +3088,10 @@
         refreshWorkspace();
       })
       .catch(() => {});
-    plan.rooms.forEach((room) => { if (room.anchored == null && sharesWall(room)) room.anchored = true; });
+    plan.rooms.forEach((room) => {
+      writePoly(room, polyOf(room));
+      if (room.anchored == null && sharesWall(room)) room.anchored = true;
+    });
     document.getElementById("fit").click();
     setTool("select");
     if (plan.rooms[0]) selectRoom(plan.rooms[0].id);

@@ -45,13 +45,18 @@ export function normalizeRoom(room, index, defaultHeight) {
 }
 
 function roomPoints(room) {
-  if (Array.isArray(room.polygon) && room.polygon.length >= 3) {
-    return room.polygon.map((p) => ({ x: Number(p.x) || 0, y: Number(p.y) || 0 }));
-  }
+  const ring = Array.isArray(room.vertices) && room.vertices.length >= 3
+    ? room.vertices
+    : Array.isArray(room.polygon) && room.polygon.length >= 3
+      ? room.polygon
+      : null;
+  if (ring) return ring.map((p) => ({ x: Number(p.x) || 0, y: Number(p.y) || 0 }));
   const x = Number(room.x) || 0;
   const y = Number(room.y) || 0;
-  const width = Number(room.width_ft) > 0 ? Number(room.width_ft) : 10;
-  const length = Number(room.length_ft) > 0 ? Number(room.length_ft) : 10;
+  const widthRaw = Number(room.width_ft) > 0 ? Number(room.width_ft) : Number(room.width);
+  const lengthRaw = Number(room.length_ft) > 0 ? Number(room.length_ft) : Number(room.length) > 0 ? Number(room.length) : Number(room.height);
+  const width = widthRaw > 0 ? widthRaw : 10;
+  const length = lengthRaw > 0 ? lengthRaw : 10;
   return rectanglePoints(x, y, width, length);
 }
 
