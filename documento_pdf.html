@@ -281,7 +281,7 @@
         <tbody>
           {% for f in area.filas %}
           <tr>
-            <td>{% if f.actividad %}<strong>{{ f.actividad }}</strong> {% elif f.accion %}<strong>{{ f.accion }}</strong> — {% endif %}{{ f.descripcion }}{% if f.nota %}<div class="item-note">{{ f.nota }}</div>{% endif %}</td>
+            <td>{% if f.actividad %}<strong>{{ f.actividad }}</strong> {% elif f.accion %}<strong>{{ f.accion }}</strong> — {% endif %}{% if f.linea %}{{ f.linea }}. {% endif %}{{ f.descripcion }}{% if f.nota %}<div class="item-note">{{ f.nota }}</div>{% endif %}</td>
             <td class="num">{{ f.cantidad_txt }}</td>
             <td>{{ f.unidad }}</td>
             <td class="num">{{ f.precio_txt }}</td>
@@ -430,7 +430,7 @@
       <tbody>
         {% for f in hab.filas %}
         <tr>
-          <td>{% if f.actividad %}<strong>{{ f.actividad }}</strong> {% endif %}{{ f.descripcion }}{% if f.nota %}<div class="item-note">{{ f.nota }}</div>{% endif %}</td>
+          <td>{% if f.actividad %}<strong>{{ f.actividad }}</strong> {% endif %}{% if f.linea %}{{ f.linea }}. {% endif %}{{ f.descripcion }}{% if f.nota %}<div class="item-note">{{ f.nota }}</div>{% endif %}</td>
           <td class="num">{{ f.cantidad_txt }}</td>
           <td>{{ f.unidad }}</td>
           <td class="num">{{ f.precio_txt }}</td>

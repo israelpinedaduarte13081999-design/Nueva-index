@@ -3954,6 +3954,11 @@ def _texto_descripcion_partida(item):
     if not isinstance(item, dict):
         return ""
     meta = item.get("meta") if isinstance(item.get("meta"), dict) else {}
+    if str(meta.get("descManual") or item.get("descManual") or "") == "1":
+        if item.get("descCustom") is not None:
+            return str(item.get("descCustom"))
+        if meta.get("descCustom") is not None:
+            return str(meta.get("descCustom"))
     cands = [
         item.get("descCustom"),
         meta.get("descCustom"),
@@ -3964,6 +3969,32 @@ def _texto_descripcion_partida(item):
         item.get("work description"),
     ]
     return max((str(x if x is not None else "") for x in cands), key=len)
+
+
+def _descripcion_sin_codigo(texto, codigo=""):
+    """Visible line text: drop the internal catalog code, keep the edited description."""
+    desc = str(texto or "").strip()
+    code = str(codigo or "").strip()
+    if code and desc.upper().startswith(code.upper()):
+        desc = desc[len(code):].lstrip(" \t-:|")
+    stripped = re.sub(r"^ZN-[A-Z0-9-]+\s*[-:|]?\s*", "", desc, flags=re.I).strip()
+    if stripped:
+        return stripped
+    if desc.upper() == code.upper() or re.match(r"^ZN-[A-Z0-9-]+$", desc, flags=re.I):
+        return ""
+    return desc
+
+
+def _numerar_filas_visibles(filas):
+    out = []
+    for index, fila in enumerate(filas or [], 1):
+        if not isinstance(fila, dict):
+            continue
+        copia = dict(fila)
+        copia["descripcion"] = _descripcion_sin_codigo(copia.get("descripcion"), copia.get("codigo"))
+        copia["linea"] = index
+        out.append(copia)
+    return out
 
 
 def _preservar_descripcion_partida(item):
@@ -7436,7 +7467,10 @@ def _linea_contrato_publico(raw):
             "accion": _ETIQUETA_ACCION_DEMO.get(accion, accion.replace("_", " ")).strip(),
             "actividad": actividad,
             "nota": nota,
-            "descripcion": _texto_descripcion_partida(raw) or str(raw.get("descripcion") or raw.get("description") or raw.get("desc") or "").strip(),
+            "descripcion": _descripcion_sin_codigo(
+                _texto_descripcion_partida(raw) or str(raw.get("descripcion") or raw.get("description") or raw.get("desc") or "").strip(),
+                raw.get("codigo") or raw.get("code") or "",
+            ),
             "cantidad": qty,
             "cantidad_txt": f"{qty:g}",
             "unidad": str(raw.get("unidad") or raw.get("unit") or "").strip(),
@@ -7478,6 +7512,7 @@ def _areas_contrato_publico(datos):
                 linea = _linea_contrato_publico(raw)
                 if linea and (linea["descripcion"] or linea["codigo"] or linea["subtotal"]):
                     filas.append(linea)
+            filas = _numerar_filas_visibles(filas)
             if filas:
                 bloques.append({
                     "titulo": str(area.get("titleEn") or area.get("title") or area.get("nombre") or "Scope of work").strip(),
@@ -7499,6 +7534,7 @@ def _areas_contrato_publico(datos):
                 grupos.append({"titulo": clave, "referencia": "", "filas": []})
             grupos[indice[clave]]["filas"].append(linea)
         for bloque in grupos:
+            bloque["filas"] = _numerar_filas_visibles(bloque["filas"])
             bloque["subtotal"] = sum(f["subtotal"] for f in bloque["filas"])
             bloque["subtotal_txt"] = _dinero_publico(bloque["subtotal"])
         bloques = grupos
@@ -7694,7 +7730,7 @@ def _filas_area_para_cuarto(datos, room_id, room_name):
                     filas.append(_linea_contrato_publico(raw))
                 elif isinstance(raw, (list, tuple)):
                     filas.append(_linea_contrato_publico(raw))
-            return [fila for fila in filas if fila]
+            return _numerar_filas_visibles([fila for fila in filas if fila])
     return []
 
 
