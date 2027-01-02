@@ -2047,6 +2047,7 @@
         <input class="sr-only feat-ai feat-ai-quota" id="input-pdf-upload" type="file" accept="application/pdf" onchange="procesarPDFImportado(this)">
         <button class="btn feat-ai feat-ai-quota" type="button" id="importLineItemsButton" onclick="if(typeof exigirCuotaIaPdf==='function'&&!exigirCuotaIaPdf())return; document.getElementById('input-pdf-upload').click()" data-i18n="importItems">📄 Import line items from PDF</button>
         <button class="btn feat-ai feat-ai-quota" type="button" id="importPlansButton">📐 Import architectural plans</button>
+        <p class="auth-status" id="aiTrialStatus" hidden></p>
         <button class="btn" type="button" id="openSketchButton" title="Sketch, items, invoice, and PDF stay on one screen">Project workspace</button>
         <input class="sr-only feat-ai feat-ai-quota" id="plansFileInput" type="file" accept="application/pdf">
         <input class="sr-only feat-ai feat-ai-quota" id="reportFileInput" type="file" accept=".esx,.pdf,.xml,.jpg,.jpeg,.png">
@@ -8611,7 +8612,8 @@
       if(['basico','profesional','premium'].includes(clave)) document.body.classList.add('plan-'+clave);
       const auto=document.getElementById('toggleAutoPrecios');
       if(auto&&!catalog) auto.checked=false;
-      document.querySelectorAll('.btn-ia-precio').forEach(btn=>{ if(!ai) btn.hidden=true; });
+      document.querySelectorAll('.btn-ia-precio').forEach(btn=>{ if(!ai||iaTrialAgotada()) btn.hidden=true; });
+      pintarEstadoIaTrial();
       if(catalog){
         if(!aplicarFeatureGating._catalogo){
           aplicarFeatureGating._catalogo=true;
@@ -8632,11 +8634,39 @@
       else if(lead) lead.textContent='Your current plan does not include this tool. Upgrade to unlock the item catalog, PDF import, or AI extraction.';
       if(modal) modal.hidden=false;
     }
+    function iaTrialAgotada(sesion){
+      const actual=sesion||sesionActual||{};
+      if(esAdmin(actual)) return false;
+      if(String(actual.subscription_status||'').toLowerCase()==='active') return false;
+      const limite=Number(actual.ai_trial_limit||3);
+      return Number(actual.ai_trial_uses||0)>=limite;
+    }
+    function textoUsosIaRestantes(sesion){
+      const actual=sesion||sesionActual||{};
+      if(esAdmin(actual)||String(actual.subscription_status||'').toLowerCase()==='active') return '';
+      if(planSeleccionadoDe(actual)!=='premium') return '';
+      const limite=Number(actual.ai_trial_limit||3);
+      const usados=Number(actual.ai_trial_uses||0);
+      const quedan=Math.max(0, limite-usados);
+      return quedan+' of '+limite+' free AI estimates remaining';
+    }
+    function pintarEstadoIaTrial(){
+      const el=document.getElementById('aiTrialStatus');
+      if(!el) return;
+      const texto=textoUsosIaRestantes();
+      el.hidden=!texto;
+      el.textContent=texto;
+      el.classList.toggle('is-error', iaTrialAgotada());
+    }
     function mostrarModalCuotaIaPdf(mensaje){
-      if(sesionActual) sesionActual.ai_pdf_extractions_count=Math.max(Number(sesionActual.ai_pdf_extractions_count||0),5);
-      mostrarModalUpgrade(mensaje||'Has utilizado tus 5 extracciones gratuitas con IA. Por favor, actualiza tu plan a Premium para uso ilimitado',{
-        titulo:'AI extraction limit',
-        cta:'Upgrade to Premium'
+      if(sesionActual){
+        sesionActual.ai_trial_uses=Math.max(Number(sesionActual.ai_trial_uses||0), Number(sesionActual.ai_trial_limit||3));
+        sesionActual.ai_pdf_extractions_count=sesionActual.ai_trial_uses;
+      }
+      pintarEstadoIaTrial();
+      mostrarModalUpgrade(mensaje||'You have used all 3 free AI estimates in this trial. Add a card to unlock unlimited AI. Manual estimates stay available until the trial ends.',{
+        titulo:'Free AI limit reached',
+        cta:'Add Card & Upgrade to Premium ($99/mo)'
       });
     }
     function exigirCuotaIaPdf(){
@@ -8644,18 +8674,25 @@
         if(typeof mostrarVistaPlanes==='function') mostrarVistaPlanes({forzarPago:true});
         return false;
       }
-      if(typeof puedeIaPdf==='function'&&puedeIaPdf()) return true;
-      const n=Number((sesionActual||{}).ai_pdf_extractions_count||0);
-      if(n>=5){
+      if(esAdmin()||String((sesionActual||{}).subscription_status||'').toLowerCase()==='active'){
+        return typeof puedeIaPdf!=='function'||puedeIaPdf();
+      }
+      if(typeof puedeIaPdf==='function'&&!puedeIaPdf()){
+        mostrarModalUpgrade('PDF import and AI extraction require the Premium plan.');
+        return false;
+      }
+      if(iaTrialAgotada()){
         mostrarModalCuotaIaPdf();
         return false;
       }
       return true;
     }
     function registrarExtraccionIaPdfLocal(){
-      if(typeof puedeIaPdf==='function'&&puedeIaPdf()) return;
-      if(!sesionActual) return;
-      sesionActual.ai_pdf_extractions_count=Number(sesionActual.ai_pdf_extractions_count||0)+1;
+      if(!sesionActual||esAdmin()||String(sesionActual.subscription_status||'').toLowerCase()==='active') return;
+      sesionActual.ai_trial_uses=Number(sesionActual.ai_trial_uses||0)+1;
+      sesionActual.ai_pdf_extractions_count=sesionActual.ai_trial_uses;
+      sesionActual.ai_trial_remaining=Math.max(0, Number(sesionActual.ai_trial_limit||3)-sesionActual.ai_trial_uses);
+      pintarEstadoIaTrial();
     }
     function cerrarModalUpgrade(){
       const modal=document.getElementById('upgradeModal');
@@ -8674,7 +8711,10 @@
     }
     function respuestaRequiereUpgrade(res, json){
       if(res&&res.status===403&&json&&json.code==='ai_quota'){
-        if(sesionActual) sesionActual.ai_pdf_extractions_count=Number(json.ai_pdf_extractions_count||5);
+        if(sesionActual){
+          sesionActual.ai_trial_uses=Number(json.ai_trial_uses||json.ai_pdf_extractions_count||3);
+          sesionActual.ai_pdf_extractions_count=sesionActual.ai_trial_uses;
+        }
         mostrarModalCuotaIaPdf(json.error);
         return true;
       }
@@ -8690,9 +8730,9 @@
     function textoCtaPlanes(plan){
       const actual=planSeleccionadoDe();
       const clave=String(plan||actual||'').toLowerCase();
-      if(debePagarAntesDeEntrar()){
+      if(debePagarAntesDeEntrar()||iaTrialAgotada()){
         const nombre=(PLANES_PAGO[clave]&&PLANES_PAGO[clave].nombre)||'selected plan';
-        return 'Subscribe & Pay';
+        return iaTrialAgotada()&&!debePagarAntesDeEntrar()?'Add Card & Upgrade to Premium ($99/mo)':'Subscribe & Pay';
       }
       if(!esUpgradePlan()) return textoCtaOnboarding(plan);
       if(clave&&actual&&clave===actual) return 'Keep '+(PLANES_PAGO[clave]&&PLANES_PAGO[clave].nombre||'current plan');
@@ -11329,20 +11369,13 @@
     });
     document.getElementById('upgradeModalClose')?.addEventListener('click',cerrarModalUpgrade);
     document.getElementById('upgradeModalGo')?.addEventListener('click',()=>{
-      const irPremium=(document.getElementById('upgradeModalGo')||{}).textContent==='Upgrade to Premium';
+      const ctaTxt=String((document.getElementById('upgradeModalGo')||{}).textContent||'');
+      const irPremium=ctaTxt==='Upgrade to Premium'||ctaTxt.indexOf('Add Card & Upgrade to Premium')===0;
       cerrarModalUpgrade();
       if(!sesionActual){ mostrarVistaLogin(); return; }
-      if(necesitaPaywall()){
-        if(irPremium){
-          marcarPlanOnboarding('premium');
-          irACheckoutSquare('premium');
-          return;
-        }
-        mostrarVistaPlanes({forzarPago:true});
-        return;
-      }
-      if(irPremium){
-        irACheckoutSquare('premium');
+      if(irPremium||iaTrialAgotada()||necesitaPaywall()){
+        marcarPlanOnboarding('premium');
+        abrirSquareCheckout('premium');
         return;
       }
       mostrarVistaPlanes();
@@ -11806,81 +11839,61 @@
         if(typeof mostrarPanelAuth==='function')mostrarPanelAuth('registro');
         return;
       }
-      const cobrarLocal=debePagarAntesDeEntrar()||(esUpgradePlan()&&plan!==planSeleccionadoDe());
+      const cobrarLocal=debePagarAntesDeEntrar()||iaTrialAgotada();
       try{
         if(cta) cta.disabled=true;
         marcarEstadoAuth('planStatus', cobrarLocal?'Opening Square checkout…':(t.savingPlan||'Saving your plan…'), false);
-        if(cobrarLocal){
-          if(sesionActual){
-            sesionActual.plan_seleccionado=plan;
-            sesionActual.plan_pendiente=plan;
-          }
-          try{
-            await fetch('/api/contratistas/plan',{
-              method:'POST',
-              credentials:'same-origin',
-              headers:headersContratista({'Content-Type':'application/json'}),
-              body:JSON.stringify({plan_seleccionado:plan})
-            });
-          }catch(_){}
-          const abierto=await abrirSquareCheckout(plan);
-          if(abierto) return;
-          if(cta) cta.disabled=false;
-          return;
-        }
+        const ctrl=typeof AbortController==='function'?new AbortController():null;
+        const timer=ctrl?setTimeout(()=>ctrl.abort(), 20000):null;
         const res=await fetch('/api/contratistas/plan',{
           method:'POST',
           credentials:'same-origin',
           headers:headersContratista({'Content-Type':'application/json'}),
-          body:JSON.stringify({plan_seleccionado:plan})
+          body:JSON.stringify({plan_seleccionado:plan, plan:plan}),
+          signal:ctrl?ctrl.signal:undefined
         });
+        if(timer) clearTimeout(timer);
         const json=await res.json().catch(()=>({}));
         if(!res.ok){
-          const code=String((json&&json.code)||'');
-          if(code==='sin_cuenta') throw new Error(t.planFail||'Could not save the plan.');
-          throw new Error(mensajeErrorAuth(json, t.planFail||'Could not save the plan.'));
+          throw new Error((json&& (json.error||json.detail))||t.planFail||'Could not save the plan.');
         }
         if(sesionActual){
           sesionActual.plan_seleccionado=json.plan_seleccionado||plan;
+          sesionActual.plan=json.plan||sesionActual.plan;
           sesionActual.plan_pendiente=sesionActual.plan_seleccionado;
+          sesionActual.subscription_status=json.subscription_status||sesionActual.subscription_status;
           if(json.fecha_fin_prueba){
             sesionActual.fecha_fin_prueba=json.fecha_fin_prueba;
             guardarTrialFinLocal(json.fecha_fin_prueba);
           }
           if(json.trial_inicio) sesionActual.trial_inicio=json.trial_inicio;
+          if(json.trial_ends_at) sesionActual.trial_ends_at=json.trial_ends_at;
+          if(json.ai_trial_uses!=null) sesionActual.ai_trial_uses=json.ai_trial_uses;
           if(json.pago_cliente_id) sesionActual.pago_cliente_id=json.pago_cliente_id;
-          if(json.siguiente==='proyectos'||json.siguiente==='estimado'||json.activado===true||json.trial_vigente===true){
-            sesionActual.trial_vigente=true;
-            sesionActual.trial_expirada=false;
-            sesionActual.requiere_pago=false;
-            if(!sesionActual.fecha_fin_prueba){
-              // Local bridge if API omitted fin: keep SPA green until next /yo refresh.
-              sesionActual.fecha_fin_prueba=new Date(Date.now()+14*24*60*60*1000).toISOString();
-            }
-            guardarTrialFinLocal(sesionActual.fecha_fin_prueba);
-          }else if(json.siguiente==='square'||json.trial_expirada===true||json.activado===false){
-            sesionActual.trial_expirada=true;
-            sesionActual.trial_vigente=false;
-            sesionActual.requiere_pago=true;
-          }else if(typeof json.requiere_pago==='boolean'){
-            sesionActual.requiere_pago=json.requiere_pago;
-          }
         }
-        aplicarFeatureGating();
-        resumenPlanPago(sesionActual&&sesionActual.plan_seleccionado||plan);
-        if(json.siguiente==='square'||json.siguiente==='stripe'||(json.trial_expirada===true&&json.activado===false)){
-          const abierto=await abrirSquareCheckout(plan);
+        if(cobrarLocal||json.siguiente==='square'||(json.trial_expirada===true&&json.activado===false)){
+          const planPago=iaTrialAgotada()?'premium':plan;
+          const abierto=await abrirSquareCheckout(planPago);
           if(!abierto&&cta) cta.disabled=false;
           return;
+        }
+        if(!(json.siguiente==='proyectos'||json.activado===true||json.trial_vigente===true)){
+          throw new Error((json&&json.error)||'The trial was not activated.');
+        }
+        if(sesionActual){
+          sesionActual.trial_vigente=true;
+          sesionActual.trial_expirada=false;
+          sesionActual.requiere_pago=false;
+          if(!sesionActual.fecha_fin_prueba){
+            throw new Error('The trial end date was not saved.');
+          }
+          guardarTrialFinLocal(sesionActual.fecha_fin_prueba);
         }
         try{ history.replaceState({view:'proyectos'},'', '/proyectos'); }catch(_){}
         location.replace('/proyectos');
       }catch(err){
-        if(cobrarLocal){
-          const abierto=await abrirSquareCheckout(plan);
-          if(abierto) return;
-        }
-        marcarEstadoAuth('planStatus', err.message||t.planFail||'Could not save the plan.', true);
+        const mensaje=(err&&err.name==='AbortError')?'Saving the trial timed out. Try again.':(err.message||t.planFail||'Could not save the plan.');
+        marcarEstadoAuth('planStatus', mensaje, true);
         if(cta) cta.disabled=false;
       }
     }

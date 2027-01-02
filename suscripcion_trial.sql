@@ -7,6 +7,7 @@ alter table public.perfiles add column if not exists trial_started_at timestampt
 alter table public.perfiles add column if not exists trial_ends_at timestamptz;
 alter table public.perfiles add column if not exists square_customer_id text not null default '';
 alter table public.perfiles add column if not exists square_subscription_id text not null default '';
+alter table public.perfiles add column if not exists ai_trial_uses integer not null default 0;
 
 -- Cuentas que ya tenían la prueba vieja: copiar fechas y plan.
 update public.perfiles

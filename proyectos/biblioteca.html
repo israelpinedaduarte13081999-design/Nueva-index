@@ -60,6 +60,7 @@
       <p class="brand">QuantixBuilds</p>
       <h1>Mis Proyectos</h1>
       <a href="/">Panel principal</a>
+      <a href="/planes">Change Plan / Upgrade</a>
     </div>
     <button type="button" id="nuevo">+ Nuevo Proyecto</button>
   </header>
@@ -245,6 +246,11 @@
       const sesion = await sesionProyecto();
       if (!sesion) return;
       if (trialBloqueado(sesion)) { location.href = "/planes"; return; }
+      const plan = String(sesion.plan_seleccionado || sesion.plan || "").trim().toLowerCase();
+      if (!esAdmin(sesion) && !["basico", "basic", "profesional", "professional", "pro", "premium"].includes(plan)) {
+        location.href = "/planes";
+        return;
+      }
       const res = await fetch("/api/proyectos", { credentials: "same-origin" });
       if (res.status === 401) { location.href = "/login"; return; }
       const data = await res.json().catch(() => ({}));
