@@ -356,7 +356,8 @@ def _bloquear_api_si_expirada():
         or path.startswith("/api/pagos/square")
         or path.startswith("/api/pagos/checkout")
         or path.startswith("/api/create-checkout-session")
-        or path.startswith("/api/stripe-webhook")
+        or path.startswith("/api/square/create-checkout")
+        or path.startswith("/api/square-webhook")
     ):
         return None
     if path.startswith("/api/contratistas") or path.startswith("/api/pagos") or path.startswith("/api/feedback"):
@@ -4804,9 +4805,9 @@ def _pago_square_confirmado(contratista):
     """Paid subscription only — never trust a plan-button click."""
     if _estado_suscripcion(contratista) == "active":
         return True
-    if str((contratista or {}).get("stripe_subscription_id") or "").strip():
+    if str((contratista or {}).get("square_subscription_id") or "").strip():
         return True
-    pago = str((contratista or {}).get("pago_cliente_id") or (contratista or {}).get("stripe_customer_id") or "").strip()
+    pago = str((contratista or {}).get("pago_cliente_id") or (contratista or {}).get("square_customer_id") or "").strip()
     if not pago:
         return False
     if pago.lower() in ("simulado", "simulated", "test", "pending", "none", "null", "admin_bypass"):
@@ -5063,7 +5064,7 @@ def _refrescar_suscripcion_supabase(contratista):
         except Exception as err:
             print(f"--> suscripcion user_id: {err}")
     fila = None
-    columnas = "id,email,fecha_fin_prueba,trial_inicio,plan_seleccionado,pago_cliente_id,requiere_pago,created_at,is_admin,plan,subscription_status,trial_started_at,trial_ends_at,stripe_customer_id,stripe_subscription_id"
+    columnas = "id,email,fecha_fin_prueba,trial_inicio,plan_seleccionado,pago_cliente_id,requiere_pago,created_at,is_admin,plan,subscription_status,trial_started_at,trial_ends_at,square_customer_id,square_subscription_id"
     try:
         if uid:
             res = sb.table("perfiles").select(columnas).eq("id", uid).limit(1).execute()
@@ -5121,9 +5122,9 @@ def _refrescar_suscripcion_supabase(contratista):
         datos["plan_seleccionado"] = _plan_valido(fila.get("plan_seleccionado") or fila.get("plan"))
         datos["plan"] = _plan_publico(datos["plan_seleccionado"]) or str(fila.get("plan") or "")
         datos["subscription_status"] = str(fila.get("subscription_status") or "").strip().lower()
-        datos["stripe_customer_id"] = str(fila.get("stripe_customer_id") or "").strip()
-        datos["stripe_subscription_id"] = str(fila.get("stripe_subscription_id") or "").strip()
-        datos["pago_cliente_id"] = str(fila.get("pago_cliente_id") or fila.get("stripe_customer_id") or "").strip()
+        datos["square_customer_id"] = str(fila.get("square_customer_id") or "").strip()
+        datos["square_subscription_id"] = str(fila.get("square_subscription_id") or "").strip()
+        datos["pago_cliente_id"] = str(fila.get("pago_cliente_id") or fila.get("square_customer_id") or "").strip()
         datos["requiere_pago"] = bool(fila.get("requiere_pago"))
         inicio = _parse_ts(fila.get("trial_started_at")) or _parse_ts(fila.get("trial_inicio"))
         fin_db = _parse_ts(fila.get("trial_ends_at")) or _parse_ts(fila.get("fecha_fin_prueba"))
@@ -5714,8 +5715,8 @@ def _sesion_desde_fila(row):
         "subscription_status": "active" if admin else (prueba.get("subscription_status") or row.get("subscription_status") or ""),
         "trial_started_at": "" if admin else (prueba.get("trial_started_at") or row.get("trial_started_at") or prueba.get("trial_inicio") or ""),
         "trial_ends_at": "" if admin else (prueba.get("trial_ends_at") or row.get("trial_ends_at") or prueba.get("fecha_fin_prueba") or ""),
-        "stripe_customer_id": prueba.get("stripe_customer_id") or row.get("stripe_customer_id") or "",
-        "stripe_subscription_id": prueba.get("stripe_subscription_id") or row.get("stripe_subscription_id") or "",
+        "square_customer_id": prueba.get("square_customer_id") or row.get("square_customer_id") or "",
+        "square_subscription_id": prueba.get("square_subscription_id") or row.get("square_subscription_id") or "",
         "is_admin": True if admin else bool(prueba.get("is_admin") or row.get("is_admin")),
         "pago_cliente_id": prueba.get("pago_cliente_id") or "",
         "requiere_pago": False if admin else (False if trial_ok else bool(prueba.get("requiere_pago"))),
@@ -6154,7 +6155,7 @@ def _guardar_pago_cliente(sb, uid, email, customer_id, plan="", activar=False):
         pass
     cambios = {
         "pago_cliente_id": customer_id,
-        "stripe_customer_id": customer_id,
+        "square_customer_id": customer_id,
         "subscription_status": "active" if activar else "trialing",
         "requiere_pago": False,
         "fecha_fin_prueba": fecha_fin,
@@ -6220,7 +6221,13 @@ def _aplicar_sesion_checkout(session_obj, contratista=None):
         subscription = subscription.get("id")
     if not uid and not email:
         return False
-    return _activar_suscripcion_stripe(uid, email, customer_id, subscription, plan)
+    return _activar_premium_por_square(
+        email,
+        customer_id=customer_id,
+        plan=plan or "premium",
+        user_id=uid,
+        subscription_id=str(subscription or ""),
+    )
 
 
 def registrar_contratista(email, nombre, password, plan=""):
@@ -8586,7 +8593,7 @@ def api_guardar_plan_contratista():
         payload["trial_expirada"] = True
         payload["trial_vigente"] = False
         payload["requiere_pago"] = True
-        payload["siguiente"] = "stripe"
+        payload["siguiente"] = "square"
         payload["checkout_url"] = ""
         payload["activado"] = False
         print(f"--> plan elegido sin activar plan={plan} checkout={str(payload.get('checkout_url') or '')[:64]}")
@@ -8721,87 +8728,7 @@ def api_pagos_checkout():
     contratista, error = _exigir_contratista()
     if error:
         return error
-    if _es_bypass_facturacion(contratista):
-        plan = _plan_valido(contratista.get("plan_seleccionado")) or "premium"
-        _activar_plan_bypass_admin(contratista, plan)
-        return jsonify({
-            "ok": True,
-            "bypass": True,
-            "url": "/estimado",
-            "siguiente": "estimado",
-            "plan": plan,
-            "nombre_plan": _nombre_plan(plan),
-            "requiere_pago": False,
-            "trial_expirada": False,
-        })
-    stripe = _stripe_mod()
-    if stripe is None:
-        return jsonify({
-            "error": "Pagos no configurados. Agrega STRIPE_SECRET_KEY en Render.",
-            "code": "stripe_config",
-        }), 503
-    plan = _plan_valido(contratista.get("plan_seleccionado"))
-    if not plan:
-        return jsonify({"error": "Choose a plan before adding your card.", "code": "plan"}), 400
-    info = _PLANES_PRECIOS[plan]
-    uid = str(contratista.get("user_id") or "").strip()
-    email = str(contratista.get("email") or "").strip().lower()
-    customer_id = str(contratista.get("pago_cliente_id") or "").strip()
-    base = _url_publica_app()
-    params = {
-        "mode": "subscription",
-        "line_items": [{
-            "price_data": {
-                "currency": "usd",
-                "product_data": {"name": "QuantixBuilds · " + info["nombre"]},
-                "unit_amount": info["centavos"],
-                "recurring": {"interval": "month"},
-            },
-            "quantity": 1,
-        }],
-        "subscription_data": {
-            "trial_period_days": 14,
-            "metadata": {"user_id": uid, "plan": plan, "email": email},
-        },
-        "metadata": {"user_id": uid, "plan": plan, "email": email},
-        "payment_method_collection": "always",
-        "locale": "es",
-    }
-    if uid:
-        params["client_reference_id"] = uid
-    if customer_id:
-        params["customer"] = customer_id
-    elif email:
-        params["customer_email"] = email
-    publica = _stripe_publica()
-    extra = {
-        "plan": plan,
-        "nombre_plan": info["nombre"],
-        "precio": info["centavos"] // 100,
-    }
-    if publica:
-        try:
-            session = stripe.checkout.Session.create(
-                ui_mode="embedded",
-                return_url=base + "/pago/exito?session_id={CHECKOUT_SESSION_ID}",
-                **params,
-            )
-            extra["clientSecret"] = session.client_secret
-            extra["publishableKey"] = publica
-            return jsonify(extra)
-        except Exception as err:
-            print(f"--> stripe embedded: {type(err).__name__}: {err}")
-    try:
-        session = stripe.checkout.Session.create(
-            success_url=base + "/pago/exito?session_id={CHECKOUT_SESSION_ID}",
-            cancel_url=base + "/pago",
-            **params,
-        )
-    except Exception as err:
-        print(f"--> stripe checkout: {type(err).__name__}: {err}")
-        return jsonify({"error": "No se pudo abrir el formulario de pago.", "code": "stripe"}), 502
-    extra["url"] = session.url
-    return jsonify(extra)
+    return _square_checkout_respuesta()
 
 
 @app.route("/api/pagos/confirmar", methods=["POST"])
@@ -8818,40 +8745,30 @@ def api_pagos_confirmar():
         payload = _sesion_desde_fila(contratista)
         payload["ok"] = True
         payload["bypass"] = True
-        payload["siguiente"] = "estimado"
+        payload["siguiente"] = "proyectos"
         payload["requiere_pago"] = False
         payload["trial_expirada"] = False
         resp = jsonify(payload)
         return _adjuntar_sesion_contratista(resp, contratista.get("token"))
-    stripe = _stripe_mod()
-    if stripe is None:
-        return jsonify({"error": "Pagos no configurados.", "code": "stripe_config"}), 503
-    body = request.get_json(silent=True) or {}
-    session_id = str(body.get("session_id") or request.args.get("session_id") or "").strip()
-    if not session_id:
-        return jsonify({"error": "Falta la sesión de pago.", "code": "sesion"}), 400
-    try:
-        session = stripe.checkout.Session.retrieve(session_id)
-    except Exception as err:
-        print(f"--> stripe confirmar: {type(err).__name__}: {err}")
-        return jsonify({"error": "No se pudo confirmar el pago.", "code": "stripe"}), 502
-    meta = session.get("metadata") or {}
-    uid = str(contratista.get("user_id") or "").strip()
-    email = str(contratista.get("email") or "").strip().lower()
-    dueño = str(meta.get("user_id") or session.get("client_reference_id") or "").strip()
-    if dueño and uid and dueño != uid:
-        return jsonify({"error": "Esta sesión de pago no coincide con tu cuenta.", "code": "dueño"}), 403
-    if not _aplicar_sesion_checkout(session, contratista):
-        return jsonify({"error": "Stripe aún no confirmó la tarjeta. Intenta de nuevo.", "code": "incompleto"}), 409
     sb = _supabase_client()
     if sb is not None:
         contratista.update(_datos_prueba(sb, contratista))
-    resp = jsonify(_sesion_desde_fila(contratista))
+    if not _pago_square_confirmado(contratista) and _estado_suscripcion(contratista) != "active":
+        return jsonify({
+            "error": "Square has not confirmed the payment yet. The account unlocks when the webhook arrives.",
+            "code": "incompleto",
+            "siguiente": "planes",
+        }), 409
+    payload = _sesion_desde_fila(contratista)
+    payload["ok"] = True
+    payload["siguiente"] = "proyectos"
+    resp = jsonify(payload)
     return _adjuntar_sesion_contratista(resp, contratista.get("token"))
 
 
 _SQUARE_VERSION = "2025-01-23"
 _SQUARE_PLAN_VARIATION_ID = ""
+_SQUARE_PLAN_VARIATIONS = {}
 _SQUARE_LOCATION_ID = ""
 
 
@@ -8972,12 +8889,21 @@ def _square_buscar_email(obj):
 
 def _square_plan_variation_id(plan, centavos):
     global _SQUARE_PLAN_VARIATION_ID
-    env = (os.getenv("SQUARE_SUBSCRIPTION_PLAN_ID") or os.getenv("SQUARE_PLAN_VARIATION_ID") or "").strip()
-    if env:
-        return env
-    if _SQUARE_PLAN_VARIATION_ID:
-        return _SQUARE_PLAN_VARIATION_ID
-    nombre = "QuantixBuilds Premium Monthly"
+    plan = _plan_valido(plan) or "premium"
+    env_por_plan = {
+        "basico": ("SQUARE_PLAN_VARIATION_BASIC", "SQUARE_SUBSCRIPTION_PLAN_ID_BASIC"),
+        "profesional": ("SQUARE_PLAN_VARIATION_PRO", "SQUARE_SUBSCRIPTION_PLAN_ID_PRO"),
+        "premium": ("SQUARE_PLAN_VARIATION_PREMIUM", "SQUARE_SUBSCRIPTION_PLAN_ID", "SQUARE_PLAN_VARIATION_ID"),
+    }
+    for nombre_env in env_por_plan.get(plan, ()):
+        env = (os.getenv(nombre_env) or "").strip()
+        if env:
+            return env
+    if _SQUARE_PLAN_VARIATIONS.get(plan):
+        return _SQUARE_PLAN_VARIATIONS[plan]
+    info = _PLANES_PRECIOS.get(plan) or _PLANES_PRECIOS["premium"]
+    nombre = "QuantixBuilds " + str(info.get("nombre") or plan) + " Monthly"
+    clave_cliente = "#qb-" + plan + "-monthly"
     try:
         data = _square_http("POST", "/v2/catalog/search", {
             "object_types": ["SUBSCRIPTION_PLAN_VARIATION"],
@@ -8987,7 +8913,9 @@ def _square_plan_variation_id(plan, centavos):
         for obj in data.get("objects") or []:
             ident = str((obj or {}).get("id") or "")
             if ident and not ident.startswith("#"):
-                _SQUARE_PLAN_VARIATION_ID = ident
+                _SQUARE_PLAN_VARIATIONS[plan] = ident
+                if plan == "premium":
+                    _SQUARE_PLAN_VARIATION_ID = ident
                 return ident
     except Exception as err:
         print(f"--> Square catalog search: {err}")
@@ -8996,12 +8924,12 @@ def _square_plan_variation_id(plan, centavos):
             "idempotency_key": uuid.uuid4().hex,
             "object": {
                 "type": "SUBSCRIPTION_PLAN",
-                "id": "#qb-premium-plan",
+                "id": "#qb-" + plan + "-plan",
                 "subscription_plan_data": {
-                    "name": "QuantixBuilds Premium",
+                    "name": "QuantixBuilds " + str(info.get("nombre") or plan),
                     "subscription_plan_variations": [{
                         "type": "SUBSCRIPTION_PLAN_VARIATION",
-                        "id": "#qb-premium-monthly",
+                        "id": clave_cliente,
                         "subscription_plan_variation_data": {
                             "name": nombre,
                             "phases": [{
@@ -9009,7 +8937,7 @@ def _square_plan_variation_id(plan, centavos):
                                 "ordinal": 0,
                                 "pricing": {
                                     "type": "STATIC",
-                                    "price_money": {"amount": int(centavos), "currency": "USD"},
+                                    "price_money": {"amount": int(centavos or info.get("centavos") or 0), "currency": "USD"},
                                 },
                             }],
                         },
@@ -9018,17 +8946,21 @@ def _square_plan_variation_id(plan, centavos):
             },
         })
         for obj in data.get("id_mappings") or []:
-            if str((obj or {}).get("client_object_id") or "") == "#qb-premium-monthly":
+            if str((obj or {}).get("client_object_id") or "") == clave_cliente:
                 ident = str(obj.get("object_id") or "")
                 if ident:
-                    _SQUARE_PLAN_VARIATION_ID = ident
+                    _SQUARE_PLAN_VARIATIONS[plan] = ident
+                    if plan == "premium":
+                        _SQUARE_PLAN_VARIATION_ID = ident
                     return ident
         creado = data.get("catalog_object") or {}
         variaciones = ((creado.get("subscription_plan_data") or {}).get("subscription_plan_variations")) or []
         if variaciones:
             ident = str((variaciones[0] or {}).get("id") or "")
             if ident:
-                _SQUARE_PLAN_VARIATION_ID = ident
+                _SQUARE_PLAN_VARIATIONS[plan] = ident
+                if plan == "premium":
+                    _SQUARE_PLAN_VARIATION_ID = ident
                 return ident
     except Exception as err:
         print(f"--> Square subscription plan: {err}")
@@ -9039,7 +8971,7 @@ def _crear_enlace_pago_square(contratista, plan="premium"):
     plan = _plan_valido(plan) or "premium"
     if _es_bypass_facturacion(contratista):
         _activar_plan_bypass_admin(contratista, plan)
-        return "/estimado"
+        return "/proyectos"
     info = _PLANES_PRECIOS.get(plan) or _PLANES_PRECIOS["premium"]
     email = str((contratista or {}).get("email") or "").strip().lower()
     uid = str((contratista or {}).get("user_id") or "").strip()
@@ -9057,7 +8989,7 @@ def _crear_enlace_pago_square(contratista, plan="premium"):
             "location_id": location_id,
         },
         "checkout_options": {
-            "redirect_url": _url_publica_app() + "/estimado",
+            "redirect_url": _url_publica_app() + "/proyectos",
             "ask_for_shipping_address": False,
         },
         "pre_populated_data": {"buyer_email": email},
@@ -9086,17 +9018,26 @@ def _square_firma_valida(cuerpo):
         return True
     if not firma:
         return False
-    url = (os.getenv("SQUARE_WEBHOOK_URL") or "").strip() or (_url_publica_app() + "/square-webhook")
     if isinstance(cuerpo, bytes):
         texto = cuerpo.decode("utf-8")
     else:
         texto = str(cuerpo or "")
-    digest = hmac.new(clave.encode("utf-8"), (url + texto).encode("utf-8"), hashlib.sha256).digest()
-    esperada = base64.b64encode(digest).decode("ascii")
-    return hmac.compare_digest(esperada, firma)
+    urls = []
+    configurada = (os.getenv("SQUARE_WEBHOOK_URL") or "").strip()
+    if configurada:
+        urls.append(configurada)
+    ruta = _url_publica_app() + (request.path or "/api/square-webhook")
+    if ruta not in urls:
+        urls.append(ruta)
+    for url in urls:
+        digest = hmac.new(clave.encode("utf-8"), (url + texto).encode("utf-8"), hashlib.sha256).digest()
+        esperada = base64.b64encode(digest).decode("ascii")
+        if hmac.compare_digest(esperada, firma):
+            return True
+    return False
 
 
-def _activar_premium_por_square(email, customer_id="", plan="premium", user_id=""):
+def _activar_premium_por_square(email, customer_id="", plan="premium", user_id="", subscription_id=""):
     email = str(email or "").strip().lower()
     plan = _plan_valido(plan) or "premium"
     if not email or not _correo_valido(email):
@@ -9108,6 +9049,8 @@ def _activar_premium_por_square(email, customer_id="", plan="premium", user_id="
     ahora = datetime.now(timezone.utc)
     cambios = {
         "plan_seleccionado": plan,
+        "plan": _plan_publico(plan),
+        "subscription_status": "active",
         "requiere_pago": False,
         "ai_pdf_extractions_count": 0,
         "fecha_fin_prueba": (ahora + timedelta(days=3650)).isoformat(),
@@ -9115,6 +9058,9 @@ def _activar_premium_por_square(email, customer_id="", plan="premium", user_id="
     }
     if customer_id:
         cambios["pago_cliente_id"] = str(customer_id)
+        cambios["square_customer_id"] = str(customer_id)
+    if subscription_id:
+        cambios["square_subscription_id"] = str(subscription_id)
     uid = str(user_id or "").strip()
     if not uid:
         try:
@@ -9145,6 +9091,22 @@ def _activar_premium_por_square(email, customer_id="", plan="premium", user_id="
                 print(f"--> Square activar perfil: {err2}")
         else:
             print(f"--> Square activar perfil: {err}")
+            print("-->", _SQL_SUSCRIPCION)
+            legado = {
+                "plan_seleccionado": plan,
+                "requiere_pago": False,
+                "fecha_fin_prueba": cambios["fecha_fin_prueba"],
+                "updated_at": cambios["updated_at"],
+            }
+            if customer_id:
+                legado["pago_cliente_id"] = str(customer_id)
+            try:
+                query = sb.table("perfiles").update(legado)
+                query = query.eq("id", uid) if uid else query.eq("email", email)
+                res = query.execute()
+                ok = bool(list(res.data or []))
+            except Exception as err2:
+                print(f"--> Square activar perfil legado: {err2}")
     try:
         sb.table(TABLA_CONTRATISTAS).update({
             "ai_pdf_extractions_count": 0,
@@ -9225,7 +9187,18 @@ def _procesar_evento_square(event):
                         uid = str(filas[0].get("id") or "")
         except Exception as err:
             print(f"--> Square plan desde perfil: {err}")
-    _activar_premium_por_square(email, customer_id=customer_id, plan=plan_final or "premium", user_id=uid)
+    subscription_id = ""
+    if "subscription" in tipo:
+        subscription_id = str(obj.get("id") or obj.get("subscription_id") or "").strip()
+    else:
+        subscription_id = str(obj.get("subscription_id") or "").strip()
+    _activar_premium_por_square(
+        email,
+        customer_id=customer_id,
+        plan=plan_final or "premium",
+        user_id=uid,
+        subscription_id=subscription_id,
+    )
 
 
 @app.route("/checkout")
@@ -9273,221 +9246,73 @@ def square_webhook():
     return jsonify({"ok": True}), 200
 
 
-def _stripe_price_id(plan):
-    clave = _plan_valido(plan)
-    nombres = {
-        "basico": ("STRIPE_PRICE_ID_BASIC", "STRIPE_PRICE_ID_BASICO"),
-        "profesional": ("STRIPE_PRICE_ID_PROFESSIONAL", "STRIPE_PRICE_ID_PRO"),
-        "premium": ("STRIPE_PRICE_ID_PREMIUM",),
-    }
-    for nombre in nombres.get(clave, ()):
-        valor = (os.getenv(nombre) or "").strip()
-        if valor:
-            return valor
-    return ""
-
-
-def _stripe_faltantes(para_webhook=False):
-    faltan = []
-    if not _stripe_secreta():
-        faltan.append("STRIPE_SECRET_KEY")
-    if para_webhook and not _stripe_webhook_secreta():
-        faltan.append("STRIPE_WEBHOOK_SECRET")
-    if not para_webhook:
-        for nombre in ("STRIPE_PRICE_ID_BASIC", "STRIPE_PRICE_ID_PROFESSIONAL", "STRIPE_PRICE_ID_PREMIUM"):
-            if not (os.getenv(nombre) or "").strip():
-                # Accept the shorter PRO alias for Professional.
-                if nombre == "STRIPE_PRICE_ID_PROFESSIONAL" and (os.getenv("STRIPE_PRICE_ID_PRO") or "").strip():
-                    continue
-                if nombre == "STRIPE_PRICE_ID_BASIC" and (os.getenv("STRIPE_PRICE_ID_BASICO") or "").strip():
-                    continue
-                faltan.append(nombre)
-    return faltan
-
-
-def _activar_suscripcion_stripe(uid, email, customer_id, subscription_id, plan=""):
-    sb = _supabase_client()
-    uid = str(uid or "").strip()
-    email = str(email or "").strip().lower()
-    customer_id = str(customer_id or "").strip()
-    subscription_id = str(subscription_id or "").strip()
-    if sb is None or (not uid and not email):
-        return False
-    ahora = datetime.now(timezone.utc).isoformat()
-    cambios = {
-        "subscription_status": "active",
-        "requiere_pago": False,
-        "updated_at": ahora,
-    }
-    if customer_id:
-        cambios["stripe_customer_id"] = customer_id
-        cambios["pago_cliente_id"] = customer_id
-    if subscription_id:
-        cambios["stripe_subscription_id"] = subscription_id
-    if _plan_valido(plan):
-        cambios["plan_seleccionado"] = _plan_valido(plan)
-        cambios["plan"] = _plan_publico(plan)
-    try:
-        if uid and _es_uuid(uid):
-            res = sb.table("perfiles").update(cambios).eq("id", uid).execute()
-            if list(res.data or []):
-                print(f"--> stripe active uid={uid}")
-                return True
-        if email:
-            res = sb.table("perfiles").update(cambios).eq("email", email).execute()
-            if list(res.data or []):
-                print(f"--> stripe active email={email}")
-                return True
-    except Exception as err:
-        print(f"--> stripe active: {err}")
-        print("-->", _SQL_SUSCRIPCION)
-        legado = {
-            "pago_cliente_id": customer_id,
-            "requiere_pago": False,
-            "updated_at": ahora,
-        }
-        try:
-            if uid and _es_uuid(uid):
-                sb.table("perfiles").update(legado).eq("id", uid).execute()
-                return True
-            if email:
-                sb.table("perfiles").update(legado).eq("email", email).execute()
-                return True
-        except Exception as err2:
-            print(f"--> stripe active legado: {err2}")
-    return False
-
-
-def _procesar_evento_stripe(event):
-    if not isinstance(event, dict):
-        event = dict(event)
-    tipo = str(event.get("type") or "")
-    data = ((event.get("data") or {}).get("object")) or {}
-    if not isinstance(data, dict):
-        data = dict(data)
-    if tipo in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
-        meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
-        customer = data.get("customer")
-        if isinstance(customer, dict):
-            customer = customer.get("id")
-        subscription = data.get("subscription")
-        if isinstance(subscription, dict):
-            subscription = subscription.get("id")
-        return _activar_suscripcion_stripe(
-            meta.get("user_id") or data.get("client_reference_id"),
-            meta.get("email") or data.get("customer_email") or "",
-            customer,
-            subscription,
-            meta.get("plan") or "",
-        )
-    if tipo == "invoice.paid":
-        customer = data.get("customer")
-        if isinstance(customer, dict):
-            customer = customer.get("id")
-        subscription = data.get("subscription")
-        if isinstance(subscription, dict):
-            subscription = subscription.get("id")
-        meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
-        email = str(data.get("customer_email") or meta.get("email") or "").strip().lower()
-        uid = str(meta.get("user_id") or "").strip()
-        if (not uid or not email) and customer:
-            try:
-                sb = _supabase_client()
-                if sb is not None:
-                    res = sb.table("perfiles").select("id,email,plan_seleccionado").eq("stripe_customer_id", str(customer)).limit(1).execute()
-                    filas = list(res.data or [])
-                    if not filas:
-                        res = sb.table("perfiles").select("id,email,plan_seleccionado").eq("pago_cliente_id", str(customer)).limit(1).execute()
-                        filas = list(res.data or [])
-                    if filas:
-                        uid = uid or str(filas[0].get("id") or "")
-                        email = email or str(filas[0].get("email") or "")
-                        meta = dict(meta)
-                        meta["plan"] = meta.get("plan") or filas[0].get("plan_seleccionado") or ""
-            except Exception as err:
-                print(f"--> stripe invoice lookup: {err}")
-        return _activar_suscripcion_stripe(uid, email, customer, subscription, meta.get("plan") or "")
-    return False
-
-
-def _stripe_webhook_respuesta():
-    stripe = _stripe_mod()
-    faltan = _stripe_faltantes(para_webhook=True)
-    if stripe is None or faltan:
-        print("--> Stripe webhook blocked. Missing env: " + ", ".join(faltan or ["STRIPE_SECRET_KEY"]))
-        return jsonify({"error": "Stripe is not configured.", "missing": faltan}), 503
-    payload = request.get_data()
-    sig = request.headers.get("Stripe-Signature")
-    secret = _stripe_webhook_secreta()
-    try:
-        event = stripe.Webhook.construct_event(payload, sig, secret)
-    except Exception as err:
-        print(f"--> stripe webhook: {type(err).__name__}: {err}")
-        return jsonify({"error": "firma"}), 400
-    _procesar_evento_stripe(event if isinstance(event, dict) else dict(event))
-    return jsonify({"ok": True})
-
-
-@app.route("/api/create-checkout-session", methods=["POST"])
-def api_create_checkout_session():
+def _square_checkout_respuesta():
     contratista, error = _exigir_contratista()
     if error:
         return error
     if _es_bypass_facturacion(contratista):
         return jsonify({"ok": True, "bypass": True, "url": "/proyectos", "siguiente": "proyectos"})
-    faltan = _stripe_faltantes(para_webhook=False)
-    stripe = _stripe_mod()
-    if stripe is None or faltan:
-        print("--> Stripe checkout blocked. Missing env: " + ", ".join(faltan or ["STRIPE_SECRET_KEY"]))
-        return jsonify({
-            "error": "Card checkout is not configured. Missing: " + ", ".join(faltan or ["STRIPE_SECRET_KEY"]),
-            "code": "stripe_config",
-            "missing": faltan,
-        }), 503
     body = request.get_json(silent=True) or {}
-    plan = _plan_valido(body.get("plan") or body.get("plan_seleccionado") or contratista.get("plan_seleccionado") or contratista.get("plan"))
+    plan = _plan_valido(
+        body.get("plan")
+        or body.get("plan_seleccionado")
+        or contratista.get("plan_seleccionado")
+        or contratista.get("plan")
+    )
     if not plan:
         return jsonify({"error": "Choose a plan before paying.", "code": "plan"}), 400
-    price_id = _stripe_price_id(plan)
-    if not price_id:
-        print(f"--> Stripe checkout blocked. Missing price id for plan={plan}")
-        return jsonify({"error": "Stripe price id missing for this plan.", "code": "stripe_config"}), 503
-    uid = str(contratista.get("user_id") or "").strip()
-    email = str(contratista.get("email") or "").strip().lower()
-    customer_id = str(contratista.get("stripe_customer_id") or contratista.get("pago_cliente_id") or "").strip()
-    base = _url_publica_app()
-    params = {
-        "mode": "subscription",
-        "line_items": [{"price": price_id, "quantity": 1}],
-        "success_url": base + "/pago/exito?session_id={CHECKOUT_SESSION_ID}",
-        "cancel_url": base + "/planes",
-        "client_reference_id": uid or None,
-        "metadata": {"user_id": uid, "plan": plan, "email": email},
-        "subscription_data": {"metadata": {"user_id": uid, "plan": plan, "email": email}},
-    }
-    if customer_id and not customer_id.lower().startswith("admin"):
-        params["customer"] = customer_id
-    elif email:
-        params["customer_email"] = email
-    if not params.get("client_reference_id"):
-        params.pop("client_reference_id", None)
+    if not _square_token():
+        enlace = _square_link_plan(plan)
+        print("--> Square checkout: falta SQUARE_ACCESS_TOKEN. Hosted link fallback plan=" + plan)
+        if enlace:
+            return jsonify({"ok": True, "url": enlace, "plan": plan, "hosted": True})
+        print("--> Square checkout blocked. Missing env: SQUARE_ACCESS_TOKEN (or SQUARE_LINK_BASIC / SQUARE_LINK_PRO / SQUARE_LINK_PREMIUM)")
+        return jsonify({
+            "error": "Square checkout is not configured. Add SQUARE_ACCESS_TOKEN in Render.",
+            "code": "square_config",
+            "missing": ["SQUARE_ACCESS_TOKEN"],
+        }), 503
     try:
-        session = stripe.checkout.Session.create(**params)
+        url = _crear_enlace_pago_square(contratista, plan)
     except Exception as err:
-        print(f"--> stripe checkout: {type(err).__name__}: {err}")
-        return jsonify({"error": "Could not open Stripe Checkout.", "code": "stripe"}), 502
-    print(f"--> stripe checkout created plan={plan} email={email}")
-    return jsonify({"ok": True, "url": session.url, "id": session.id, "plan": plan})
+        print(f"--> Square checkout: {type(err).__name__}: {err}")
+        return jsonify({"error": str(err) or "Could not open Square checkout.", "code": "square"}), 502
+    print(f"--> Square payment link plan={plan} email={contratista.get('email')}")
+    return jsonify({"ok": True, "url": url, "plan": plan})
 
 
-@app.route("/api/stripe-webhook", methods=["POST"])
-def api_stripe_webhook():
-    return _stripe_webhook_respuesta()
+def _square_webhook_respuesta():
+    if not _square_token():
+        print("--> Square webhook blocked. Missing env: SQUARE_ACCESS_TOKEN")
+    if not (os.getenv("SQUARE_WEBHOOK_SIGNATURE_KEY") or os.getenv("SQUARE_WEBHOOK_SIGNATURE") or "").strip():
+        print("--> Square webhook: falta SQUARE_WEBHOOK_SIGNATURE_KEY")
+    raw = request.get_data() or b""
+    if not _square_firma_valida(raw):
+        return jsonify({"error": "invalid signature"}), 403
+    try:
+        event = json.loads(raw.decode("utf-8") or "{}")
+    except Exception:
+        return jsonify({"error": "json"}), 400
+    threading.Thread(target=_procesar_evento_square, args=(event,), daemon=True, name="square-webhook").start()
+    return jsonify({"ok": True}), 200
+
+
+@app.route("/api/create-checkout-session", methods=["POST"])
+@app.route("/api/square/create-checkout", methods=["POST"])
+def api_create_checkout_session():
+    return _square_checkout_respuesta()
+
+
+@app.route("/api/square-webhook", methods=["GET", "POST"])
+def api_square_webhook():
+    if request.method == "GET":
+        return jsonify({"ok": True, "service": "square-webhook"}), 200
+    return _square_webhook_respuesta()
 
 
 @app.route("/api/pagos/webhook", methods=["POST"])
 def api_pagos_webhook():
-    return _stripe_webhook_respuesta()
+    return _square_webhook_respuesta()
 
 
 @app.route("/api/contratistas/login", methods=["POST"])

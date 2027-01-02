@@ -1,12 +1,12 @@
 -- Pegar en Supabase → SQL Editor → Run
--- Trial de 14 días y suscripción Stripe en perfiles.
+-- Trial de 14 días y suscripción Square en perfiles.
 
 alter table public.perfiles add column if not exists plan text not null default '';
 alter table public.perfiles add column if not exists subscription_status text not null default '';
 alter table public.perfiles add column if not exists trial_started_at timestamptz;
 alter table public.perfiles add column if not exists trial_ends_at timestamptz;
-alter table public.perfiles add column if not exists stripe_customer_id text not null default '';
-alter table public.perfiles add column if not exists stripe_subscription_id text not null default '';
+alter table public.perfiles add column if not exists square_customer_id text not null default '';
+alter table public.perfiles add column if not exists square_subscription_id text not null default '';
 
 -- Cuentas que ya tenían la prueba vieja: copiar fechas y plan.
 update public.perfiles

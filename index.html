@@ -1662,7 +1662,7 @@
       <p class="pago-kicker">SUBSCRIPTION EXPIRED</p>
       <h2>Activate your account</h2>
       <p class="pago-aviso pago-aviso-alerta" id="paywallMensaje">Your 14-day trial has ended. Choose a plan and subscribe with your card to keep using QuantixBuilds.</p>
-      <p class="pago-hint">Checkout opens on Stripe. Your account unlocks automatically after payment.</p>
+      <p class="pago-hint">Checkout opens on Square. Your account unlocks automatically after payment.</p>
       <form class="pago-form" id="paywallTarjetaForm" autocomplete="off">
         <button class="btn btn-primary pago-submit" type="submit" id="paywallSubmit">Subscribe &amp; Pay</button>
       </form>
@@ -8835,9 +8835,9 @@
     function debePagarAntesDeEntrar(){
       return !!necesitaPaywall();
     }
-    async function abrirStripeCheckout(plan){
+    async function abrirSquareCheckout(plan){
       try{
-        const res=await fetch('/api/create-checkout-session',{
+        const res=await fetch('/api/square/create-checkout',{
           method:'POST',
           credentials:'same-origin',
           headers:headersContratista({'Content-Type':'application/json'}),
@@ -8853,10 +8853,10 @@
           location.href=url;
           return true;
         }
-        marcarEstadoAuth('planStatus', (json&&json.error)||'Could not open Stripe Checkout.', true);
+        marcarEstadoAuth('planStatus', (json&&json.error)||'Could not open Square checkout.', true);
         return false;
       }catch(err){
-        marcarEstadoAuth('planStatus', 'Could not open Stripe Checkout.', true);
+        marcarEstadoAuth('planStatus', 'Could not open Square checkout.', true);
         return false;
       }
     }
@@ -8907,7 +8907,7 @@
       }
       const plan=planSeleccionadoDe()||planOnboardingElegido;
       if(plan){
-        abrirStripeCheckout(plan);
+        abrirSquareCheckout(plan);
         return;
       }
       mostrarVistaPlanes({forzarPago:true});
@@ -11809,7 +11809,7 @@
       const cobrarLocal=debePagarAntesDeEntrar()||(esUpgradePlan()&&plan!==planSeleccionadoDe());
       try{
         if(cta) cta.disabled=true;
-        marcarEstadoAuth('planStatus', cobrarLocal?'Opening Stripe Checkout…':(t.savingPlan||'Saving your plan…'), false);
+        marcarEstadoAuth('planStatus', cobrarLocal?'Opening Square checkout…':(t.savingPlan||'Saving your plan…'), false);
         if(cobrarLocal){
           if(sesionActual){
             sesionActual.plan_seleccionado=plan;
@@ -11823,7 +11823,7 @@
               body:JSON.stringify({plan_seleccionado:plan})
             });
           }catch(_){}
-          const abierto=await abrirStripeCheckout(plan);
+          const abierto=await abrirSquareCheckout(plan);
           if(abierto) return;
           if(cta) cta.disabled=false;
           return;
@@ -11868,8 +11868,8 @@
         }
         aplicarFeatureGating();
         resumenPlanPago(sesionActual&&sesionActual.plan_seleccionado||plan);
-        if(json.siguiente==='stripe'||json.siguiente==='square'||(json.trial_expirada===true&&json.activado===false)){
-          const abierto=await abrirStripeCheckout(plan);
+        if(json.siguiente==='square'||json.siguiente==='stripe'||(json.trial_expirada===true&&json.activado===false)){
+          const abierto=await abrirSquareCheckout(plan);
           if(!abierto&&cta) cta.disabled=false;
           return;
         }
@@ -11877,7 +11877,7 @@
         location.replace('/proyectos');
       }catch(err){
         if(cobrarLocal){
-          const abierto=await abrirStripeCheckout(plan);
+          const abierto=await abrirSquareCheckout(plan);
           if(abierto) return;
         }
         marcarEstadoAuth('planStatus', err.message||t.planFail||'Could not save the plan.', true);
