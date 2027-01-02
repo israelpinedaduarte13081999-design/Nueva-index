@@ -4857,7 +4857,7 @@ def _trial_valido(contratista=None):
             candidatos.append(_fin_trial_cuenta(contratista))
     candidatos.append(_trial_fin_sesion_flask())
     for fin in candidatos:
-        if fin and ahora < fin:
+        if fin and ahora <= fin:
             return True
     return False
 
@@ -4945,10 +4945,10 @@ def _persistir_ventana_trial(sb, uid, email, inicio, fin, plan="", forzar=False)
         global _ULTIMO_ERROR_TRIAL
         _ULTIMO_ERROR_TRIAL = str(err)
         print(f"--> persistir trial perfiles: {err}")
-        if any(clave in str(err) for clave in ("subscription_status", "trial_started_at", "trial_ends_at", "plan", "ai_trial_uses", "square_")):
+        if any(clave in str(err) for clave in ("subscription_status", "trial_started_at", "trial_ends_at", "plan", "ai_trial_uses", "requiere_pago", "square_")):
             print("-->", _SQL_SUSCRIPCION)
             legado = dict(cambios)
-            for clave in ("subscription_status", "trial_started_at", "trial_ends_at", "plan", "ai_trial_uses"):
+            for clave in ("subscription_status", "trial_started_at", "trial_ends_at", "plan", "ai_trial_uses", "requiere_pago"):
                 legado.pop(clave, None)
             try:
                 if uid and _es_uuid(uid):
@@ -4986,21 +4986,39 @@ def _persistir_ventana_trial_si_falta(sb, uid, email, inicio, fin):
     return _persistir_ventana_trial(sb, uid, email, inicio, fin, forzar=False)
 
 
-def _iniciar_prueba_14_dias(contratista, plan=""):
+def _trial_ya_activado(perfil):
+    """True when this account already consumed its one free-trial activation."""
+    perfil = perfil or {}
+    estado = str(perfil.get("subscription_status") or "").strip().lower()
+    if estado in ("trialing", "active"):
+        return True
+    if perfil.get("trial_started_at"):
+        return True
+    # A chosen plan plus an existing trial window means the free period was already granted.
+    if _plan_valido(perfil.get("plan_seleccionado") or perfil.get("plan")) and (
+        perfil.get("trial_inicio") or perfil.get("fecha_fin_prueba") or perfil.get("trial_ends_at")
+    ):
+        return True
+    return False
+
+
+def _iniciar_prueba_14_dias(contratista, plan="", primera=False):
     """
-    Start or heal the free trial: fecha_fin_prueba = now + 14 days.
-    Writes Supabase + Flask session in the same request so middleware/APIs stay synced.
-    Never shortens an already-valid future trial window.
+    Start the free trial once: fecha_fin_prueba = now + 14 days.
+    If the trial is already active, keep the original end date.
+    Never grants a second free window after the first activation.
     """
     sb = _supabase_client()
     ahora = datetime.now(timezone.utc)
     email = str((contratista or {}).get("email") or "").strip().lower()
     uid = str((contratista or {}).get("user_id") or "").strip()
-    fin_actual = _parse_ts((contratista or {}).get("fecha_fin_prueba")) or _trial_fin_sesion_flask()
-    inicio_actual = _parse_ts((contratista or {}).get("trial_inicio"))
-    if fin_actual and fin_actual > ahora:
+    fin_actual = _parse_ts((contratista or {}).get("trial_ends_at")) or _parse_ts((contratista or {}).get("fecha_fin_prueba")) or _trial_fin_sesion_flask()
+    inicio_actual = _parse_ts((contratista or {}).get("trial_started_at")) or _parse_ts((contratista or {}).get("trial_inicio"))
+    if not primera and fin_actual and fin_actual >= ahora:
         inicio = inicio_actual or ahora
         fin = fin_actual
+    elif not primera and _trial_ya_activado(contratista) and fin_actual and fin_actual < ahora:
+        raise RuntimeError("The 14-day free trial was already used.")
     else:
         inicio = ahora
         fin = _fecha_fin_prueba_desde(ahora)
@@ -8657,13 +8675,17 @@ def api_guardar_plan_contratista():
         return _adjuntar_sesion_contratista(resp, contratista.get("token"))
 
     pagado = _estado_suscripcion(contratista) == "active" or _pago_activo(contratista)
-    vencido = _prueba_expirada(contratista) and not pagado
     email = str(contratista.get("email") or "").strip().lower()
     uid = str(contratista.get("user_id") or "").strip()
     sb = _supabase_client()
+    previo = _leer_perfil_trial(sb, uid, email) if sb is not None else None
+    ya_activado = _trial_ya_activado(previo or contratista)
+    fin_previo = _parse_ts((previo or {}).get("trial_ends_at") or (previo or {}).get("fecha_fin_prueba") or contratista.get("trial_ends_at") or contratista.get("fecha_fin_prueba"))
+    trial_vivo = bool(fin_previo and fin_previo >= datetime.now(timezone.utc))
+    quiere_pago = bool(body.get("pagar") or body.get("checkout"))
 
-    # Expired unpaid accounts only store the chosen plan. Checkout happens in a later Square call.
-    if vencido:
+    # Square only after the free trial was already used and has ended, and only if the user asked to pay.
+    if not pagado and ya_activado and not trial_vivo:
         try:
             guardar_plan_contratista(contratista, plan, exigir_pago=True)
         except Exception as err:
@@ -8676,25 +8698,29 @@ def api_guardar_plan_contratista():
         payload["trial_expirada"] = True
         payload["trial_vigente"] = False
         payload["requiere_pago"] = True
-        payload["siguiente"] = "square"
+        payload["siguiente"] = "planes" if not quiere_pago else "square"
         payload["activado"] = False
         payload["checkout_url"] = ""
+        payload["error"] = "" if quiere_pago else "Your 14-day free trial has ended. Subscribe to continue."
         resp = jsonify(payload)
         return _adjuntar_sesion_contratista(resp, contratista.get("token"))
 
-    # Live trial or first plan choice: save the plan and keep/start the 14-day window.
-    # This step never calls Square and never asks for a card.
-    previo = _leer_perfil_trial(sb, uid, email) if sb is not None else None
-    primera_vez = not (previo and (previo.get("trial_started_at") or previo.get("trial_inicio") or previo.get("subscription_status")))
+    # First activation, or a still-valid trial: save the plan and never open Square.
+    primera_vez = not ya_activado
     try:
         if pagado:
             guardar_plan_contratista(contratista, plan, exigir_pago=False)
         else:
-            _iniciar_prueba_14_dias(contratista, plan=plan)
+            _iniciar_prueba_14_dias(contratista, plan=plan, primera=primera_vez)
             guardar_plan_contratista(contratista, plan, exigir_pago=False)
             if primera_vez and sb is not None:
                 try:
-                    cero = {"ai_trial_uses": 0, "updated_at": datetime.now(timezone.utc).isoformat()}
+                    cero = {
+                        "ai_trial_uses": 0,
+                        "requiere_pago": False,
+                        "subscription_status": "trialing",
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    }
                     if uid and _es_uuid(uid):
                         sb.table("perfiles").update(cero).eq("id", uid).execute()
                     elif email:
@@ -8713,7 +8739,7 @@ def api_guardar_plan_contratista():
     fila = _leer_perfil_trial(sb, uid, email) if sb is not None else None
     plan_guardado = _plan_valido((fila or {}).get("plan_seleccionado") or (fila or {}).get("plan") or contratista.get("plan_seleccionado"))
     fin_guardado = _parse_ts((fila or {}).get("trial_ends_at") or (fila or {}).get("fecha_fin_prueba") or contratista.get("fecha_fin_prueba"))
-    if not pagado and (not plan_guardado or not fin_guardado or fin_guardado <= datetime.now(timezone.utc)):
+    if not pagado and (not plan_guardado or not fin_guardado or fin_guardado < datetime.now(timezone.utc)):
         detalle = _ULTIMO_ERROR_TRIAL or "Supabase did not keep the trial plan, status, and dates."
         print(f"--> trial no confirmado email={email} plan={plan_guardado} fin={fin_guardado} detail={detalle}")
         return jsonify({

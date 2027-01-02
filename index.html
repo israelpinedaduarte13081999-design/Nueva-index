@@ -8638,6 +8638,8 @@
       const actual=sesion||sesionActual||{};
       if(esAdmin(actual)) return false;
       if(String(actual.subscription_status||'').toLowerCase()==='active') return false;
+      if(planSeleccionadoDe(actual)!=='premium') return false;
+      if(!trialVigente(actual)&&String(actual.subscription_status||'').toLowerCase()!=='trialing') return false;
       const limite=Number(actual.ai_trial_limit||3);
       return Number(actual.ai_trial_uses||0)>=limite;
     }
@@ -8730,9 +8732,8 @@
     function textoCtaPlanes(plan){
       const actual=planSeleccionadoDe();
       const clave=String(plan||actual||'').toLowerCase();
-      if(debePagarAntesDeEntrar()||iaTrialAgotada()){
-        const nombre=(PLANES_PAGO[clave]&&PLANES_PAGO[clave].nombre)||'selected plan';
-        return iaTrialAgotada()&&!debePagarAntesDeEntrar()?'Add Card & Upgrade to Premium ($99/mo)':'Subscribe & Pay';
+      if(debePagarAntesDeEntrar()){
+        return 'Subscribe & Pay';
       }
       if(!esUpgradePlan()) return textoCtaOnboarding(plan);
       if(clave&&actual&&clave===actual) return 'Keep '+(PLANES_PAGO[clave]&&PLANES_PAGO[clave].nombre||'current plan');
@@ -11839,7 +11840,7 @@
         if(typeof mostrarPanelAuth==='function')mostrarPanelAuth('registro');
         return;
       }
-      const cobrarLocal=debePagarAntesDeEntrar()||iaTrialAgotada();
+      const cobrarLocal=debePagarAntesDeEntrar();
       try{
         if(cta) cta.disabled=true;
         marcarEstadoAuth('planStatus', cobrarLocal?'Opening Square checkout…':(t.savingPlan||'Saving your plan…'), false);
@@ -11849,7 +11850,7 @@
           method:'POST',
           credentials:'same-origin',
           headers:headersContratista({'Content-Type':'application/json'}),
-          body:JSON.stringify({plan_seleccionado:plan, plan:plan}),
+          body:JSON.stringify({plan_seleccionado:plan, plan:plan, pagar:cobrarLocal}),
           signal:ctrl?ctrl.signal:undefined
         });
         if(timer) clearTimeout(timer);
@@ -11871,11 +11872,13 @@
           if(json.ai_trial_uses!=null) sesionActual.ai_trial_uses=json.ai_trial_uses;
           if(json.pago_cliente_id) sesionActual.pago_cliente_id=json.pago_cliente_id;
         }
-        if(cobrarLocal||json.siguiente==='square'||(json.trial_expirada===true&&json.activado===false)){
-          const planPago=iaTrialAgotada()?'premium':plan;
-          const abierto=await abrirSquareCheckout(planPago);
+        if(cobrarLocal){
+          const abierto=await abrirSquareCheckout(plan);
           if(!abierto&&cta) cta.disabled=false;
           return;
+        }
+        if(json.trial_expirada===true&&json.activado===false){
+          throw new Error(json.error||'Your 14-day free trial has ended. Subscribe to continue.');
         }
         if(!(json.siguiente==='proyectos'||json.activado===true||json.trial_vigente===true)){
           throw new Error((json&&json.error)||'The trial was not activated.');
