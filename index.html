@@ -1661,10 +1661,10 @@
     <div class="pago-card">
       <p class="pago-kicker">SUBSCRIPTION EXPIRED</p>
       <h2>Activate your account</h2>
-      <p class="pago-aviso pago-aviso-alerta" id="paywallMensaje">Your 14-day trial has ended. Choose Basic, Professional, or Premium, then pay securely with Square to keep using QuantixBuilds.</p>
-      <p class="pago-hint">Next you will pick a plan. Checkout opens on Square only after you select one.</p>
+      <p class="pago-aviso pago-aviso-alerta" id="paywallMensaje">Your 14-day trial has ended. Choose a plan and subscribe with your card to keep using QuantixBuilds.</p>
+      <p class="pago-hint">Checkout opens on Stripe. Your account unlocks automatically after payment.</p>
       <form class="pago-form" id="paywallTarjetaForm" autocomplete="off">
-        <button class="btn btn-primary pago-submit" type="submit" id="paywallSubmit">Activate my account</button>
+        <button class="btn btn-primary pago-submit" type="submit" id="paywallSubmit">Subscribe &amp; Pay</button>
       </form>
       <p class="auth-status" id="paywallStatus" hidden></p>
     </div>
@@ -8510,11 +8510,15 @@
       document.querySelectorAll('.nav-btn[data-view]').forEach(btn=>btn.classList.remove('active'));
     }
     function planSeleccionadoDe(sesion){
-      return String((sesion||sesionActual||{}).plan_seleccionado||'').trim().toLowerCase();
+      const raw=String((sesion||sesionActual||{}).plan_seleccionado||(sesion||sesionActual||{}).plan||'').trim().toLowerCase();
+      if(raw==='basic') return 'basico';
+      if(raw==='professional'||raw==='pro') return 'profesional';
+      return raw;
     }
     function necesitaElegirPlan(sesion){
       const actual=sesion||sesionActual;
       if(!actual||!actual.id) return false;
+      if(esAdmin(actual)) return false;
       return !['basico','profesional','premium'].includes(planSeleccionadoDe(actual));
     }
     const CORREOS_ADMIN={'israelpinedaurte13081999@gmail.com':'1','israelpinedaduarte13081999@gmail.com':'1'};
@@ -8527,7 +8531,7 @@
       return !!CORREOS_ADMIN[email];
     }
     function fechaFinPruebaDe(sesion){
-      const raw=String((sesion||{}).fecha_fin_prueba||'');
+      const raw=String((sesion||{}).trial_ends_at||(sesion||{}).fecha_fin_prueba||'');
       if(raw){
         const fin=new Date(raw);
         if(!isNaN(fin.getTime())) return fin;
@@ -8547,9 +8551,10 @@
       const actual=sesion||sesionActual||{};
       if(!actual||!actual.id) return false;
       if(esAdmin(actual)) return true;
+      if(String(actual.subscription_status||'').toLowerCase()==='active') return true;
       if(actual.trial_vigente===true) return true;
       const fin=fechaFinPruebaDe(actual);
-      return !!(fin&&Date.now()<=fin.getTime());
+      return !!(fin&&Date.now()<fin.getTime());
     }
     function pruebaExpirada(sesion){
       const actual=sesion||sesionActual||{};
@@ -8687,8 +8692,7 @@
       const clave=String(plan||actual||'').toLowerCase();
       if(debePagarAntesDeEntrar()){
         const nombre=(PLANES_PAGO[clave]&&PLANES_PAGO[clave].nombre)||'selected plan';
-        if(clave&&actual&&clave===actual) return 'Keep '+nombre;
-        return 'Pay for '+(PLANES_PAGO[clave]&&PLANES_PAGO[clave].nombre||'this plan');
+        return 'Subscribe & Pay';
       }
       if(!esUpgradePlan()) return textoCtaOnboarding(plan);
       if(clave&&actual&&clave===actual) return 'Keep '+(PLANES_PAGO[clave]&&PLANES_PAGO[clave].nombre||'current plan');
@@ -8711,7 +8715,7 @@
         if(welcome) welcome.textContent='Your free trial has ended. Pick a plan to continue.';
         if(kicker) kicker.textContent='Subscription required';
         if(heading) heading.textContent='Change Plan / Upgrade';
-        if(lead) lead.textContent='Select Basic ($29), Professional ($49), or Premium ($99). You will be taken to Square to pay before reopening the dashboard.';
+        if(lead) lead.textContent='Select Basic ($29), Professional ($49), or Premium ($99), then subscribe with your card to reopen the dashboard.';
       }else if(upgrade){
         if(welcome) welcome.textContent='Manage your QuantixBuilds subscription.';
         if(kicker) kicker.textContent='Upgrade';
@@ -8815,7 +8819,7 @@
       sincronizarCopyPlanes();
     }
     function mensajePaywall(sesion){
-      return 'Your 14-day trial has ended. Choose a plan (Basic, Professional, or Premium) and pay with Square to keep using QuantixBuilds.';
+      return 'Your 14-day trial has ended. Choose a plan and subscribe with your card to keep using QuantixBuilds.';
     }
     function squareLinkPlan(plan){
       const clave=String(plan||'').trim().toLowerCase();
@@ -8830,6 +8834,31 @@
     }
     function debePagarAntesDeEntrar(){
       return !!necesitaPaywall();
+    }
+    async function abrirStripeCheckout(plan){
+      try{
+        const res=await fetch('/api/create-checkout-session',{
+          method:'POST',
+          credentials:'same-origin',
+          headers:headersContratista({'Content-Type':'application/json'}),
+          body:JSON.stringify({plan_seleccionado:plan, plan:plan})
+        });
+        const json=await res.json().catch(()=>({}));
+        if(json&&json.bypass&&json.url){
+          location.replace(json.url);
+          return true;
+        }
+        const url=String((json&&json.url)||'').trim();
+        if(res.ok&&url){
+          location.href=url;
+          return true;
+        }
+        marcarEstadoAuth('planStatus', (json&&json.error)||'Could not open Stripe Checkout.', true);
+        return false;
+      }catch(err){
+        marcarEstadoAuth('planStatus', 'Could not open Stripe Checkout.', true);
+        return false;
+      }
     }
     function irACheckoutSquare(plan, checkoutUrl){
       const destino=(String(checkoutUrl||'').trim())||squareLinkPlan(plan);
@@ -8868,12 +8897,17 @@
         try{ history.replaceState({view:'paywall'},'', '/suscripcion'); }catch(_){}
       }
       const submit=document.getElementById('paywallSubmit');
-      if(submit){ submit.disabled=false; submit.textContent='Activate my account'; }
+      if(submit){ submit.disabled=false; submit.textContent='Subscribe & Pay'; }
     }
     async function enviarPaywallSimulado(ev){
       if(ev) ev.preventDefault();
       if(!sesionActual){
         mostrarVistaLogin();
+        return;
+      }
+      const plan=planSeleccionadoDe()||planOnboardingElegido;
+      if(plan){
+        abrirStripeCheckout(plan);
         return;
       }
       mostrarVistaPlanes({forzarPago:true});
@@ -9035,8 +9069,7 @@
         return;
       }
       if(path==='/pago'||path==='/pago/exito'){
-        try{ history.replaceState({view:'home'},'', '/estimado'); }catch(_){}
-        showAppView('home');
+        location.replace('/proyectos');
         return;
       }
       if(rutaEsLogin(path)||path==='/suscripcion'||path==='/activar'){
@@ -11776,30 +11809,22 @@
       const cobrarLocal=debePagarAntesDeEntrar()||(esUpgradePlan()&&plan!==planSeleccionadoDe());
       try{
         if(cta) cta.disabled=true;
-        marcarEstadoAuth('planStatus', cobrarLocal?(t.redirectSquare||'Opening Square checkout…'):(t.savingPlan||'Saving your plan…'), false);
-        // Payment path: auth + plan is enough. Prefer Square link endpoint; never block on company profile.
+        marcarEstadoAuth('planStatus', cobrarLocal?'Opening Stripe Checkout…':(t.savingPlan||'Saving your plan…'), false);
         if(cobrarLocal){
           if(sesionActual){
             sesionActual.plan_seleccionado=plan;
             sesionActual.plan_pendiente=plan;
-            sesionActual.trial_expirada=true;
-            sesionActual.requiere_pago=true;
           }
-          let checkoutUrl='';
           try{
-            const res=await fetch('/api/contratistas/plan',{
+            await fetch('/api/contratistas/plan',{
               method:'POST',
               credentials:'same-origin',
               headers:headersContratista({'Content-Type':'application/json'}),
               body:JSON.stringify({plan_seleccionado:plan})
             });
-            const json=await res.json().catch(()=>({}));
-            checkoutUrl=String((json&&json.checkout_url)||'').trim();
-            if(json&&json.plan_seleccionado) sesionActual.plan_seleccionado=json.plan_seleccionado;
           }catch(_){}
-          if(!checkoutUrl) checkoutUrl=await obtenerCheckoutSquare(plan);
-          if(irACheckoutSquare(plan, checkoutUrl)) return;
-          marcarEstadoAuth('planStatus', 'Could not open Square checkout. Check SQUARE_LINK_* in .env.', true);
+          const abierto=await abrirStripeCheckout(plan);
+          if(abierto) return;
           if(cta) cta.disabled=false;
           return;
         }
@@ -11824,7 +11849,7 @@
           }
           if(json.trial_inicio) sesionActual.trial_inicio=json.trial_inicio;
           if(json.pago_cliente_id) sesionActual.pago_cliente_id=json.pago_cliente_id;
-          if(json.siguiente==='estimado'||json.activado===true||json.trial_vigente===true){
+          if(json.siguiente==='proyectos'||json.siguiente==='estimado'||json.activado===true||json.trial_vigente===true){
             sesionActual.trial_vigente=true;
             sesionActual.trial_expirada=false;
             sesionActual.requiere_pago=false;
@@ -11843,21 +11868,17 @@
         }
         aplicarFeatureGating();
         resumenPlanPago(sesionActual&&sesionActual.plan_seleccionado||plan);
-        if(json.siguiente==='square'||(json.trial_expirada===true&&json.activado===false)||(json.checkout_url&&json.siguiente==='square')){
-          if(!irACheckoutSquare(plan, json.checkout_url||await obtenerCheckoutSquare(plan))){
-            if(cta) cta.disabled=false;
-          }
+        if(json.siguiente==='stripe'||json.siguiente==='square'||(json.trial_expirada===true&&json.activado===false)){
+          const abierto=await abrirStripeCheckout(plan);
+          if(!abierto&&cta) cta.disabled=false;
           return;
         }
-        // Prefer soft navigation so Flask session cookie from /api/contratistas/plan is kept
-        // and middleware already sees trial_valido without a cold redirect race.
-        try{ history.replaceState({view:'home'},'', '/estimado'); }catch(_){}
-        if(typeof showAppView==='function') showAppView('home');
-        else location.replace('/estimado');
+        try{ history.replaceState({view:'proyectos'},'', '/proyectos'); }catch(_){}
+        location.replace('/proyectos');
       }catch(err){
         if(cobrarLocal){
-          const url=await obtenerCheckoutSquare(plan);
-          if(irACheckoutSquare(plan, url)) return;
+          const abierto=await abrirStripeCheckout(plan);
+          if(abierto) return;
         }
         marcarEstadoAuth('planStatus', err.message||t.planFail||'Could not save the plan.', true);
         if(cta) cta.disabled=false;
