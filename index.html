@@ -11880,7 +11880,7 @@
         if(json.trial_expirada===true&&json.activado===false){
           throw new Error(json.error||'Your 14-day free trial has ended. Subscribe to continue.');
         }
-        if(!(json.siguiente==='proyectos'||json.activado===true||json.trial_vigente===true)){
+        if(!(json.siguiente==='estimado'||json.siguiente==='proyectos'||json.activado===true||json.trial_vigente===true)){
           throw new Error((json&&json.error)||'The trial was not activated.');
         }
         if(sesionActual){
@@ -11892,8 +11892,8 @@
           }
           guardarTrialFinLocal(sesionActual.fecha_fin_prueba);
         }
-        try{ history.replaceState({view:'proyectos'},'', '/proyectos'); }catch(_){}
-        location.replace('/proyectos');
+        try{ history.replaceState({view:'home'},'', '/estimado'); }catch(_){}
+        location.replace('/estimado');
       }catch(err){
         const mensaje=(err&&err.name==='AbortError')?'Saving the trial timed out. Try again.':(err.message||t.planFail||'Could not save the plan.');
         marcarEstadoAuth('planStatus', mensaje, true);

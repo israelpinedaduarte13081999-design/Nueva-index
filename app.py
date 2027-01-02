@@ -8668,7 +8668,7 @@ def api_guardar_plan_contratista():
     if _es_admin(contratista) or _es_bypass_facturacion(contratista):
         contratista["plan_seleccionado"] = plan
         payload = _sesion_desde_fila(contratista)
-        payload["siguiente"] = "proyectos"
+        payload["siguiente"] = "estimado"
         payload["activado"] = True
         payload["activo"] = True
         resp = jsonify(payload)
@@ -8769,7 +8769,7 @@ def api_guardar_plan_contratista():
     payload["trial_vigente"] = True
     payload["trial_expirada"] = False
     payload["requiere_pago"] = False
-    payload["siguiente"] = "proyectos"
+    payload["siguiente"] = "estimado"
     payload["activado"] = True
     payload["activo"] = True
     payload["fecha_fin_prueba"] = contratista.get("fecha_fin_prueba") or payload.get("fecha_fin_prueba") or ""
